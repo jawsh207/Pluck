@@ -1,0 +1,59 @@
+package app.music.pluck.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/** The app's screens. Home holds the bottom tabs; the others cover them. */
+sealed interface Screen {
+    /** The tabs with the search bar above them. */
+    data object Home : Screen
+
+    /** Searching YouTube Music. */
+    data object Search : Screen
+
+    /** An album or playlist, by its YouTube address. */
+    data class Collection(val url: String) : Screen
+
+    /** An artist's page, by its YouTube address. */
+    data class Artist(val url: String) : Screen
+
+    /** The song playing, with all the controls and the queue. */
+    data object NowPlaying : Screen
+}
+
+/** [Screen] as text, for saving the back stack. */
+fun Screen.encode(): String = when (this) {
+    Screen.Home -> "home"
+    Screen.Search -> "search"
+    Screen.NowPlaying -> "playing"
+    // Encoded, so an address can't contain the "|" that separates the parts.
+    is Screen.Collection -> "collection|" + URLEncoder.encode(url, "UTF-8")
+    is Screen.Artist -> "artist|" + URLEncoder.encode(url, "UTF-8")
+}
+
+/** The [Screen] [text] was saved as (see [Screen.encode]), or null if it can't be read. */
+fun decodeScreen(text: String): Screen? {
+    val parts = text.split('|')
+    return when (parts[0]) {
+        "home" -> Screen.Home
+        "search" -> Screen.Search
+        "playing" -> Screen.NowPlaying
+        "collection" -> parts.getOrNull(1)?.let { Screen.Collection(URLDecoder.decode(it, "UTF-8")) }
+        "artist" -> parts.getOrNull(1)?.let { Screen.Artist(URLDecoder.decode(it, "UTF-8")) }
+        else -> null
+    }
+}
+
+/** The back stack, kept across process death. Always starts with Home. */
+@Composable
+fun rememberBackStack(): SnapshotStateList<Screen> = rememberSaveable(
+    saver = listSaver(
+        save = { stack -> stack.map { it.encode() } },
+        restore = { saved -> saved.mapNotNull(::decodeScreen).ifEmpty { listOf(Screen.Home) }.toMutableStateList() },
+    ),
+) { listOf<Screen>(Screen.Home).toMutableStateList() }

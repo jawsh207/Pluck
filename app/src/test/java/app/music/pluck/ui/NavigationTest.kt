@@ -1,0 +1,23 @@
+package app.music.pluck.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class NavigationTest {
+    @Test fun everyScreenSurvivesSaving() {
+        val screens = listOf(
+            Screen.Home,
+            Screen.Search,
+            Screen.NowPlaying,
+            Screen.Collection("https://music.youtube.com/playlist?list=OLAK5uy_x|y"),
+            Screen.Artist("https://www.youtube.com/channel/UCabc"),
+        )
+        screens.forEach { assertEquals(it, decodeScreen(it.encode())) }
+    }
+
+    @Test fun unknownTextIsDropped() {
+        assertNull(decodeScreen("video|abc"))
+        assertNull(decodeScreen("collection"))
+    }
+}

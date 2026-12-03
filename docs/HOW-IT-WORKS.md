@@ -1,0 +1,137 @@
+# How Pluck works
+
+A plain-language guide to the app: what each part does and where it lives in the code. No
+programming knowledge needed. File paths are inside `app/src/main/java/app/music/pluck/`.
+
+## The big picture
+
+YouTube Music has no way in for apps without an account, and no official way to play its music
+in another app. Pluck instead reads YouTube Music's pages the way a web browser does, using
+**NewPipe Extractor**, a library made by the NewPipe project. The extractor knows how YouTube's
+pages are laid out and turns them into songs, albums, artists and playable audio.
+
+YouTube changes those pages now and then, which breaks the extractor until NewPipe releases a
+fix. Pluck is built so that fixes arrive without anyone touching the code: all the code that
+talks to the extractor is in one place (`extract/`), and GitHub Actions updates, tests and
+releases the app by itself (see "Keeping up with YouTube" below). This works the same way as in
+Siphon, Pluck's sister app for video.
+
+There's no account, and nothing is stored about you yet. The Library tab, which will keep liked
+songs, playlists and history on the phone, is still to come.
+
+## Screens
+
+The app keeps a stack of screens, with Home at the bottom (`ui/Navigation.kt`, shown by
+`ui/PluckApp.kt`). Opening a screen puts it on top; Back takes it off. A covered screen keeps
+its scroll position and typed text.
+
+| Screen | What it's for | File |
+| --- | --- | --- |
+| Home | The search bar above the Home and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
+| Home tab | An invitation to search, for now | `ui/PluckApp.kt` |
+| Library tab | Placeholder: will hold liked songs, playlists and history | `ui/PluckApp.kt` |
+| Search | Suggestions while typing, then results with filters | `ui/search/SearchScreen.kt`, `ui/search/SearchState.kt` |
+| Album or playlist | Cover, title, songs, Play and Shuffle | `ui/collection/CollectionScreen.kt` |
+| Artist | Picture, songs, albums, Play and Shuffle | `ui/artist/ArtistScreen.kt` |
+| Now playing | Big artwork, seek bar, all the controls, and the queue | `ui/player/NowPlayingScreen.kt` |
+
+Under every screen except Now playing sits the **mini player** (`ui/components/MiniPlayer.kt`)
+while something is queued: artwork, title, artist, play/pause and next, with a thin progress
+line. Tapping it opens Now playing.
+
+Messages at the bottom of the screen (such as "Added to queue") come from `ui/Messages.kt`.
+
+The look (wallpaper colours, Google Sans Flex, page and card colours) is in `ui/theme/Theme.kt`
+and the bottom bar in `ui/components/BottomBar.kt`, both the same as in Siphon, Gallery,
+Contacts and Dialtone. Page headers, Play and Shuffle buttons and the loading spinner are in
+`ui/components/PageParts.kt`.
+
+### Search
+
+While you type, YouTube's suggestions show under the field, asked for a quarter of a second after
+you stop typing. The arrow at the end of a row copies it into the field to keep editing.
+
+Searching shows results with chips for Songs (the default), Videos, Albums, Artists and
+Playlists. More results load as you near the end of the list. If YouTube can't be reached or
+refuses, the screen says which (no connection, blocked for a while, the page changed) with a Try
+again button (`ui/components/ErrorState.kt`).
+
+Result rows (`ui/components/MusicRows.kt`) show a song's artwork, title, artist and length; an
+album or playlist's cover with what it is and who made it; an artist's picture and subscribers.
+Artwork is loaded and cached by Coil. Numbers are shortened the phone's way ("1.2M", "34K";
+`ui/components/Counts.kt`), and lengths written as "4:13" (`data/Formatting.kt`).
+
+Tapping a song plays it with radio after it. Every song's menu (the three dots) offers Play
+next, Add to queue, Start radio and Go to artist.
+
+### Albums, playlists and artists
+
+Album and playlist pages load the first part of their songs, then more as you scroll. Albums
+number their songs and show the album cover beside each. Play plays from the top, Shuffle in
+random order, and tapping a song plays the list from it.
+
+Artist pages show the artist's songs and a row of their albums, from their YouTube channel's
+tabs. Either may be missing for some artists; the page says so if both are.
+
+## Playing music
+
+Playback runs in `player/PlaybackService.kt`, a media session service: it keeps playing with the
+screen off or the app in the background, with controls in the notification, on the lock screen
+and on headphones and watches. It's the kind of service Android Auto connects to, so Auto can be
+added later. The screens talk to it through a connection (`player/PlayerConnection.kt`) and
+follow it through `player/PlayerState.kt`, which also has the queue actions (play a list, play
+next, add to queue, shuffle, repeat).
+
+A queued song carries only its id, title, artist and artwork (`player/QueueItems.kt`). The
+address of its audio is looked up just before it plays, or a little before the song ahead of it
+ends (`player/ResolvingAudioSource.kt`), because YouTube's addresses stop working after some
+hours. The best file of the song's own sound is chosen (`extract/AudioChoice.kt`) and fetched in
+small pieces, the way YouTube's servers require (`player/AudioSourceFactory.kt`,
+`extract/StreamRequests.kt`).
+
+The service also keeps the queue going:
+
+- If YouTube refuses a song's address because it expired, the address is looked up again and
+  the song carries on where it stopped.
+- If YouTube won't play a song at all and there's another after it, that one plays instead.
+- When the last song in the queue starts, radio for it is added after it: YouTube Music's own
+  radio for the song, or YouTube's mix, or failing those the songs YouTube suggests next to it.
+  Songs already in the queue aren't added again. Radio isn't added while repeat is on.
+
+## Talking to YouTube
+
+Everything the app asks of YouTube goes through one list of questions, `extract/MusicSource.kt`:
+search, suggestions, an album or playlist, an artist, radio, and a song's audio. The answer to
+each is one of the app's own types (`extract/Models.kt`), never the extractor's.
+
+`extract/NewPipeMusicSource.kt` answers those questions with the extractor, and
+`extract/Mapping.kt` turns the extractor's types into the app's. These are the only files that
+use the extractor (CI checks this), so when an extractor release changes its API, only they need
+fixing. `extract/HttpDownloader.kt` sends the extractor's requests, and `extract/YouTubeIds.kt`
+and `extract/Images.kt` work out song ids from addresses and which size of artwork to load.
+
+When something goes wrong, the error says which kind (`SourceException` in `MusicSource.kt`):
+no connection, YouTube blocking for a while, a song that can't be played, or a page the
+extractor couldn't read.
+
+## Keeping up with YouTube
+
+| Part | What it does | File |
+| --- | --- | --- |
+| Test builds | Every push builds a "Pluck Dev" APK | `.github/workflows/build.yml` |
+| Live tests | Checks the real YouTube Music still works | `app/src/test/java/app/music/pluck/extract/LiveYouTubeMusicTest.kt`, `.github/workflows/live-tests.yml`, `scripts/ci/live-tests.sh` |
+| Extractor updates | Renovate opens one for each extractor release; it merges and releases once the live tests pass | `renovate.json`, `.github/workflows/auto-release.yml` |
+| Nightly check | Tests the latest release; ships a hotfix from the extractor's development branch if one works, or opens an issue | `.github/workflows/youtube-check.yml`, `scripts/ci/extractor-at.sh`, `scripts/ci/warm-jitpack.sh` |
+| Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |
+| Code descriptions | Fails the build if code lacks a plain-words description | `scripts/check-docs.py` |
+
+## Other files
+
+| File | What it's for |
+| --- | --- |
+| `PluckApplication.kt` | Makes the HTTP client and the YouTube Music source once, for the whole app |
+| `MainActivity.kt` | The window everything is drawn in |
+| `res/values/strings.xml` | Every piece of text the app shows |
+| `res/drawable/ic_launcher_foreground.xml` | The launcher icon: a guitar pick with a note cut out |
+| `version.txt` | The version code and name |
+| `CHANGELOG.md` | What changed in each release |
