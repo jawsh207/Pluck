@@ -71,7 +71,9 @@ number their songs and show the album cover beside each. Play plays from the top
 random order, and tapping a song plays the list from it.
 
 Artist pages show the artist's songs and a row of their albums, from their YouTube channel's
-tabs. Either may be missing for some artists; the page says so if both are.
+tabs. Many artists' channels don't list them there, so then Pluck searches YouTube Music for the
+artist's name and keeps only the songs and albums credited to them (`extract/ArtistMatch.kt`).
+The page says so if it still finds nothing.
 
 ## Playing music
 

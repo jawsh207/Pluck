@@ -79,17 +79,35 @@ class NewPipeMusicSource private constructor(private val youtube: StreamingServi
         val songsTab = info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.TRACKS }
             ?: info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.VIDEOS }
         val albumsTab = info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.ALBUMS }
+        val songs = songsTab?.let { tab -> tabItems(tab).mapNotNull { (it as? StreamInfoItem)?.toTrack() } }.orEmpty()
+        val albums = albumsTab?.let { tab ->
+            tabItems(tab).mapNotNull { it.toMusicItem(albums = true) as? CollectionSummary }
+        }.orEmpty()
         Artist(
             url = info.url,
             name = info.name,
             pictureUrl = info.avatars.pick(PICTURE_WIDTH),
             bannerUrl = info.banners.pick(BANNER_WIDTH),
             subscriberCount = info.subscriberCount,
-            songs = songsTab?.let { tab -> tabItems(tab).mapNotNull { (it as? StreamInfoItem)?.toTrack() } }.orEmpty(),
-            albums = albumsTab?.let { tab ->
-                tabItems(tab).mapNotNull { it.toMusicItem(albums = true) as? CollectionSummary }
-            }.orEmpty(),
+            // Many artists' channels (YouTube Music's own artist pages especially) list no songs
+            // or releases, so then they're found by searching the artist's name.
+            songs = songs.ifEmpty {
+                searchByArtist(info.name, SearchFilter.Songs).filterIsInstance<Track>()
+                    .filter { isByArtist(info.name, info.url, it.artist, it.artistUrl) }
+            },
+            albums = albums.ifEmpty {
+                searchByArtist(info.name, SearchFilter.Albums).filterIsInstance<CollectionSummary>()
+                    .filter { isByArtist(info.name, info.url, it.artist, null) }
+            },
         )
+    }
+
+    /** The first part of a search for an artist's name, or nothing if it fails; the page still shows. */
+    private fun searchByArtist(name: String, filter: SearchFilter): List<MusicItem> = try {
+        SearchInfo.getInfo(youtube, searchQuery(name, filter)).relatedItems
+            .mapNotNull { it.toMusicItem(filter == SearchFilter.Albums) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     /** The first part of a channel tab, or nothing if it can't be read; the rest of the page still shows. */
