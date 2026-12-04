@@ -63,6 +63,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.Library
+import app.music.pluck.ui.LocalOnTop
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.launch
 import app.music.pluck.extract.MusicItem
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.SearchFilter
@@ -75,13 +80,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * Searching YouTube Music. The field opens focused; while typing, YouTube's suggestions show
- * under it. Submitting shows results under filter chips (Songs, Videos, Albums, Artists,
+ * Searching YouTube Music. The field opens focused; while typing, the user's past searches that
+ * match and YouTube Music's suggestions show under it (past ones can be removed with their
+ * cross). Submitting shows results under filter chips (Songs, Videos, Albums, Artists,
  * Playlists), loading more as the list nears its end. Tapping the field again brings the
  * suggestions back; Back puts the results back.
  */
 @Composable
-fun SearchScreen(source: MusicSource, onBack: () -> Unit, onOpen: (MusicItem) -> Unit, miniPlayer: @Composable () -> Unit) {
+fun SearchScreen(source: MusicSource, library: Library, onBack: () -> Unit, onOpen: (MusicItem) -> Unit, miniPlayer: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val state = remember { SearchState(source, scope) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -105,9 +111,10 @@ fun SearchScreen(source: MusicSource, onBack: () -> Unit, onOpen: (MusicItem) ->
         editing = false
         focusManager.clearFocus()
         state.search(query, filter)
+        scope.launch { library.rememberSearch(query) }
     }
 
-    BackHandler(enabled = editing && submitted != null) {
+    BackHandler(enabled = editing && submitted != null && LocalOnTop.current) {
         editing = false
         query = submitted.orEmpty()
         focusManager.clearFocus()
@@ -140,7 +147,7 @@ fun SearchScreen(source: MusicSource, onBack: () -> Unit, onOpen: (MusicItem) ->
     ) { padding ->
         val body = Modifier.padding(padding).imePadding()
         if (editing || submitted == null) {
-            Suggestions(source = source, query = query, onPick = ::submit, onFill = { query = "$it " }, modifier = body)
+            Suggestions(source = source, library = library, query = query, onPick = ::submit, onFill = { query = "$it " }, modifier = body)
         } else {
             Results(state, onOpen, body)
         }
@@ -216,12 +223,14 @@ private fun FilterChips(selected: SearchFilter, onSelect: (SearchFilter) -> Unit
 }
 
 /**
- * YouTube's suggestions while typing, asked for a moment after typing pauses so each keystroke
- * doesn't send a request. Nothing shows if YouTube can't be reached.
+ * Past searches matching what's typed (each with a cross to forget it), then YouTube Music's
+ * suggestions, asked for a moment after typing pauses so each keystroke doesn't send a request.
+ * YouTube's part is left out if it can't be reached.
  */
 @Composable
 private fun Suggestions(
     source: MusicSource,
+    library: Library,
     query: String,
     onPick: (String) -> Unit,
     onFill: (String) -> Unit,
@@ -242,8 +251,30 @@ private fun Suggestions(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val past by remember(trimmed) { library.pastSearches(trimmed) }.collectAsState(initial = emptyList())
+    val pastSet = past.toSet()
     LazyColumn(modifier.fillMaxSize()) {
-        items(suggestions, key = { it }) { text ->
+        items(past, key = { "past:$it" }) { text ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onPick(text) }.padding(start = 24.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
+                )
+                IconButton(onClick = { scope.launch { library.forgetSearch(text) } }) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.forget_search), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        items(suggestions.filter { it !in pastSet }, key = { it }) { text ->
             Row(
                 Modifier.fillMaxWidth().clickable { onPick(text) }.padding(start = 24.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

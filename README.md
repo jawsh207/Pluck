@@ -42,13 +42,19 @@ Early. Done so far:
   player at the bottom of every screen; a full now-playing screen with seek bar, shuffle,
   repeat and the queue (jump to a song or remove it).
 - **Queue:** play next, add to queue, start radio and go to artist from any song's menu.
+- **Library,** kept on the phone: liked songs (the heart on the now-playing screen, or Like in
+  any song's menu), your own playlists (add songs from their menu; rename, reorder, delete),
+  recently played, albums and playlists you save, and artists you follow. Past searches show
+  under the search field.
+- **Home** is built from your listening: Listen again, On repeat, your albums and the artists
+  you follow.
+- **Now playing** can be dragged down to close it, as Siphon's video page can.
 - **Radio:** a song played on its own is followed by YouTube Music's radio for it, and whenever
   the queue's last song starts, more radio is added after it, so music keeps going (unless
   repeat is on).
 - Builds, releases and keeping up with YouTube's changes, all in GitHub Actions (below).
 
-Next: the Library (liked songs, your own playlists, recently played), caching songs for
-instant replays, synced lyrics and volume levelling.
+Next: caching songs for instant replays, synced lyrics and volume levelling.
 
 Android Auto may come in a future update. The playback service is already the kind Android Auto
 connects to, so it can be added without changing how playback works.

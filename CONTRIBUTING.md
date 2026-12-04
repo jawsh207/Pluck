@@ -11,6 +11,9 @@ messages, release notes or pull requests.
 ## Code
 
 - Kotlin and Jetpack Compose, Material 3 Expressive (material3 1.5). Android 16 and up.
+- The database has no destructive migrations: raising its version needs a real migration, and
+  the schema Room writes to `app/schemas` is committed when the layout changes (CI uploads it as
+  the "database-schema" artifact).
 - GPL-3.0-or-later. Code from Siphon (GPL-3.0-or-later, same owner) and from Gallery, Contacts
   and Dialtone (Apache 2.0, same owner) can be reused; Apache 2.0 code can go into a GPL-3.0 app.
 - Keep the look in step with Siphon, Gallery, Contacts and Dialtone: theme, fonts and bottom bar

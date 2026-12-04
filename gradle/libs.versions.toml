@@ -1,6 +1,7 @@
 [versions]
 agp = "9.1.1"
 kotlin = "2.2.10"
+ksp = "2.2.10-2.0.2"
 coreKtx = "1.16.0"
 activityCompose = "1.10.1"
 lifecycle = "2.9.2"
@@ -19,6 +20,7 @@ media3 = "1.8.0"
 # renovate: datasource=github-releases depName=TeamNewPipe/NewPipeExtractor
 newpipeExtractor = "v0.27.1"
 serializationJson = "1.9.0"
+room = "2.8.4"
 junit = "4.13.2"
 
 [libraries]
@@ -39,9 +41,14 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room = { id = "androidx.room", version.ref = "room" }

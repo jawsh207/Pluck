@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -68,7 +72,16 @@ interface TrackActions {
 
     /** Opens the artist's page at [url]. */
     fun openArtist(url: String)
+
+    /** Likes or unlikes [track]. */
+    fun setLiked(track: Track, like: Boolean)
+
+    /** Opens the sheet for adding [track] to the user's playlists. */
+    fun addToPlaylist(track: Track)
 }
+
+/** The ids of the songs the user has liked, for hearts and the Like menu item. */
+val LocalLikedIds = staticCompositionLocalOf<Set<String>> { emptySet() }
 
 /** The app's [TrackActions], provided by the app's frame to every screen. */
 val LocalTrackActions = staticCompositionLocalOf<TrackActions> { error("No TrackActions provided") }
@@ -106,12 +119,21 @@ fun MusicItemRow(item: MusicItem, onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 /**
- * A song: artwork (or its [number] in an album), title, artist and length, with a menu to play it
- * next, add it to the queue, start radio or open the artist.
+ * A song: artwork (or its [number] in an album), title, artist and length, with a heart when
+ * it's liked, and a menu to play it next, add it to the queue, like it, add it to a playlist,
+ * start radio or open the artist. [extraMenu] adds items for where the row is shown (moving it
+ * within a playlist, say); it's given a function that closes the menu.
  */
 @Composable
-fun TrackRow(track: Track, onClick: () -> Unit, modifier: Modifier = Modifier, number: Int? = null) {
+fun TrackRow(
+    track: Track,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    number: Int? = null,
+    extraMenu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+) {
     val actions = LocalTrackActions.current
+    val liked = track.id in LocalLikedIds.current
     var menu by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -130,13 +152,24 @@ fun TrackRow(track: Track, onClick: () -> Unit, modifier: Modifier = Modifier, n
         }
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOf(track.artist, formatDuration(track.durationSeconds)).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (liked) {
+                    Icon(
+                        Icons.Rounded.Favorite,
+                        contentDescription = stringResource(R.string.liked),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp).padding(end = 2.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    listOf(track.artist, formatDuration(track.durationSeconds)).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) {
@@ -160,6 +193,22 @@ fun TrackRow(track: Track, onClick: () -> Unit, modifier: Modifier = Modifier, n
                     },
                 )
                 DropdownMenuItem(
+                    text = { Text(stringResource(if (liked) R.string.unlike else R.string.like)) },
+                    leadingIcon = { Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
+                    onClick = {
+                        menu = false
+                        actions.setLiked(track, !liked)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.add_to_playlist)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAddCheck, null) },
+                    onClick = {
+                        menu = false
+                        actions.addToPlaylist(track)
+                    },
+                )
+                DropdownMenuItem(
                     text = { Text(stringResource(R.string.start_radio)) },
                     leadingIcon = { Icon(Icons.Rounded.Radio, null) },
                     onClick = {
@@ -177,6 +226,7 @@ fun TrackRow(track: Track, onClick: () -> Unit, modifier: Modifier = Modifier, n
                         },
                     )
                 }
+                extraMenu?.invoke(this) { menu = false }
             }
         }
     }

@@ -38,6 +38,17 @@ fun mediaItemFor(track: Track): MediaItem {
 /** The artist's page address saved by [mediaItemFor], or null if the song didn't have one. */
 val MediaItem.artistUrl: String? get() = mediaMetadata.extras?.getString(ARTIST_URL)
 
+/** The song a MediaItem made by [mediaItemFor] stands for, as the app's [Track]. */
+fun MediaItem.toTrack(): Track = Track(
+    url = "https://music.youtube.com/watch?v=$mediaId",
+    id = mediaId,
+    title = mediaMetadata.title?.toString().orEmpty(),
+    artist = mediaMetadata.artist?.toString().orEmpty(),
+    artistUrl = artistUrl,
+    artworkUrl = mediaMetadata.artworkUri?.toString(),
+    durationSeconds = mediaMetadata.durationMs?.let { it / 1000 } ?: -1,
+)
+
 /**
  * The songs [radio] adds to a queue that already holds [queued] (by video id): those not already
  * in it, without repeats, at most [limit].

@@ -12,6 +12,9 @@ class NavigationTest {
             Screen.NowPlaying,
             Screen.Collection("https://music.youtube.com/playlist?list=OLAK5uy_x|y"),
             Screen.Artist("https://www.youtube.com/channel/UCabc"),
+            Screen.Liked,
+            Screen.History,
+            Screen.MyPlaylist(42),
         )
         screens.forEach { assertEquals(it, decodeScreen(it.encode())) }
     }

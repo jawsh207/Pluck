@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 // version.txt: line 1 is the version code, line 2 the version name.
@@ -82,6 +84,13 @@ android {
     }
 }
 
+// Room writes each database version's layout to app/schemas, so later versions can be checked
+// against it and migrations tested. Room's own plugin does this (rather than a plain KSP
+// setting) because it keeps each build type's copy apart.
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {
         freeCompilerArgs.addAll(
@@ -122,6 +131,11 @@ dependencies {
         implementation(libs.newpipe.extractor)
     }
     implementation(libs.okhttp)
+    // The library (liked songs, playlists, history, saved albums and artists) kept on the phone.
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
     // Reading YouTube Music's own answers (artist pages, albums, radio, suggestions).
     implementation(libs.kotlinx.serialization.json)
     // Loading and caching album art and artist pictures, over the same OkHttp.

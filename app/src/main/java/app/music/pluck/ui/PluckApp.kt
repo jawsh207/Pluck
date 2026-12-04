@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,13 +55,22 @@ import app.music.pluck.player.rememberPlayerState
 import app.music.pluck.ui.artist.ArtistScreen
 import app.music.pluck.ui.collection.CollectionScreen
 import app.music.pluck.ui.components.BottomBar
-import app.music.pluck.ui.components.EmptyState
 import app.music.pluck.ui.components.LocalTrackActions
 import app.music.pluck.ui.components.MiniPlayer
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
 import app.music.pluck.ui.player.NowPlayingScreen
 import app.music.pluck.ui.search.SearchScreen
+import app.music.pluck.ui.home.HomeTab
+import app.music.pluck.ui.library.AddToPlaylistSheet
+import app.music.pluck.ui.library.HistoryScreen
+import app.music.pluck.ui.library.LibraryTab
+import app.music.pluck.ui.library.LikedScreen
+import app.music.pluck.ui.library.MyPlaylistScreen
+import app.music.pluck.ui.components.LocalLikedIds
+import app.music.pluck.data.Library
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.launch
 
 /** The tabs along the bottom, each with its outlined and filled (selected) icon. */
 enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -73,13 +80,15 @@ enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIco
 
 /**
  * The app's frame: a back stack of screens, Home at the bottom, with the mini player at the
- * bottom of each while something is queued. Each screen's scroll position and typed text are
- * kept while another screen covers it, and dropped when it's closed. Messages show at the bottom
- * of whichever screen is open.
+ * bottom of each while something is queued. Now playing is drawn over the screen it was opened
+ * from, which stays drawn underneath so dragging Now playing down shows it. Each screen's scroll
+ * position and typed text are kept while another screen covers it, and dropped when it's closed.
+ * Messages show at the bottom of whichever screen is open.
  */
 @Composable
 fun PluckApp() {
     val app = LocalContext.current.applicationContext as PluckApplication
+    val library = app.library
     val stack = rememberBackStack()
     val saved = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
@@ -96,9 +105,12 @@ fun PluckApp() {
     // One connection to the playback service for the whole app.
     val player = rememberPlayer()
     val playerState = rememberPlayerState(player)
+    val likedIds by remember { library.likedIds() }.collectAsState(initial = emptySet())
+    var addingToPlaylist by remember { mutableStateOf<Track?>(null) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
+    val likedMessage = stringResource(R.string.added_to_liked)
     val actions = remember(playerState) {
         object : TrackActions {
             fun withPlayer(block: (PlayerState) -> Unit) = playerState?.let(block) ?: messenger.show(notConnected)
@@ -114,6 +126,13 @@ fun PluckApp() {
             // Radio is added by the playback service as the last song in the queue starts.
             override fun startRadio(track: Track) = withPlayer { it.play(listOf(track)) }
             override fun openArtist(url: String) = open(Screen.Artist(url))
+            override fun setLiked(track: Track, like: Boolean) {
+                scope.launch { library.setLiked(track, like) }
+                if (like) messenger.show(likedMessage)
+            }
+            override fun addToPlaylist(track: Track) {
+                addingToPlaylist = track
+            }
         }
     }
     val openItem: (MusicItem) -> Unit = { item ->
@@ -126,53 +145,79 @@ fun PluckApp() {
     }
     val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = { open(Screen.NowPlaying) }) }
 
+    /** Draws one screen of the stack. */
+    @Composable
+    fun Show(screen: Screen) {
+        when (screen) {
+            Screen.Home -> Home(
+                library = library,
+                onSearch = { open(Screen.Search) },
+                onOpen = open,
+                miniPlayer = miniPlayer,
+            )
+            Screen.Search -> SearchScreen(
+                source = app.source,
+                library = library,
+                onBack = back,
+                onOpen = openItem,
+                miniPlayer = miniPlayer,
+            )
+            is Screen.Collection -> CollectionScreen(
+                url = screen.url,
+                source = app.source,
+                library = library,
+                onBack = back,
+                miniPlayer = miniPlayer,
+            )
+            is Screen.Artist -> ArtistScreen(
+                url = screen.url,
+                source = app.source,
+                library = library,
+                onBack = back,
+                onOpenCollection = { open(Screen.Collection(it.url)) },
+                miniPlayer = miniPlayer,
+            )
+            Screen.NowPlaying -> NowPlayingScreen(onBack = back, onOpenArtist = { open(Screen.Artist(it)) })
+            Screen.Liked -> LikedScreen(library, onBack = back, miniPlayer = miniPlayer)
+            Screen.History -> HistoryScreen(library, onBack = back, miniPlayer = miniPlayer)
+            is Screen.MyPlaylist -> MyPlaylistScreen(screen.id, library, onBack = back, miniPlayer = miniPlayer)
+        }
+    }
+
     CompositionLocalProvider(
         LocalMessenger provides messenger,
         LocalPlayer provides player,
         LocalPlayerState provides playerState,
         LocalTrackActions provides actions,
+        LocalLikedIds provides likedIds,
     ) {
         Box(Modifier.fillMaxSize()) {
-            saved.SaveableStateProvider(stack.lastIndex) {
-                when (val screen = stack.last()) {
-                    Screen.Home -> Home(onSearch = { open(Screen.Search) }, miniPlayer = miniPlayer)
-                    Screen.Search -> SearchScreen(
-                        source = app.source,
-                        onBack = back,
-                        onOpen = openItem,
-                        miniPlayer = miniPlayer,
-                    )
-                    is Screen.Collection -> CollectionScreen(
-                        url = screen.url,
-                        source = app.source,
-                        onBack = back,
-                        miniPlayer = miniPlayer,
-                    )
-                    is Screen.Artist -> ArtistScreen(
-                        url = screen.url,
-                        source = app.source,
-                        onBack = back,
-                        onOpenCollection = { open(Screen.Collection(it.url)) },
-                        miniPlayer = miniPlayer,
-                    )
-                    Screen.NowPlaying -> NowPlayingScreen(onBack = back, onOpenArtist = { open(Screen.Artist(it)) })
+            val top = stack.lastIndex
+            // The screen Now playing was opened from stays drawn underneath it.
+            if (stack[top] == Screen.NowPlaying && top > 0) {
+                CompositionLocalProvider(LocalOnTop provides false) {
+                    saved.SaveableStateProvider(top - 1) { Show(stack[top - 1]) }
                 }
             }
+            saved.SaveableStateProvider(top) { Show(stack[top]) }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+        }
+        addingToPlaylist?.let { track ->
+            AddToPlaylistSheet(library, track, onDismiss = { addingToPlaylist = null })
         }
     }
 }
 
 /**
  * The main screen: the search bar pinned above the current tab, the mini player and the tabs
- * along the bottom. Home invites a search for now; Library is a placeholder until liked songs,
- * playlists and history arrive.
+ * along the bottom. Home shows what the user has been listening to; Library holds their liked
+ * songs, playlists, history, saved albums and followed artists.
  */
 @Composable
-private fun Home(onSearch: () -> Unit, miniPlayer: @Composable () -> Unit) {
+private fun Home(library: Library, onSearch: () -> Unit, onOpen: (Screen) -> Unit, miniPlayer: @Composable () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     // Back from another tab returns to Home before leaving the app.
-    BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
+    BackHandler(enabled = tab != Tab.Home && LocalOnTop.current) { tab = Tab.Home }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
@@ -200,17 +245,20 @@ private fun Home(onSearch: () -> Unit, miniPlayer: @Composable () -> Unit) {
     ) { padding ->
         AnimatedContent(targetState = tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { shown ->
             when (shown) {
-                Tab.Home -> EmptyState(
-                    Icons.Rounded.MusicNote,
-                    stringResource(R.string.home_empty_title),
-                    stringResource(R.string.home_empty_body),
-                    Modifier.padding(padding),
+                Tab.Home -> HomeTab(
+                    library = library,
+                    onOpenCollection = { onOpen(Screen.Collection(it)) },
+                    onOpenArtist = { onOpen(Screen.Artist(it)) },
+                    modifier = Modifier.padding(padding),
                 )
-                Tab.Library -> EmptyState(
-                    Icons.Rounded.LibraryMusic,
-                    stringResource(R.string.library_empty_title),
-                    stringResource(R.string.library_empty_body),
-                    Modifier.padding(padding),
+                Tab.Library -> LibraryTab(
+                    library = library,
+                    onOpenLiked = { onOpen(Screen.Liked) },
+                    onOpenHistory = { onOpen(Screen.History) },
+                    onOpenPlaylist = { onOpen(Screen.MyPlaylist(it)) },
+                    onOpenCollection = { onOpen(Screen.Collection(it)) },
+                    onOpenArtist = { onOpen(Screen.Artist(it)) },
+                    modifier = Modifier.padding(padding),
                 )
             }
         }

@@ -13,3 +13,6 @@
 -keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
 # YouTube's player requests are protobuf messages; protobuf-lite reads their fields by reflection.
 -keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
+
+# Room creates the generated database through its no-argument constructor.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }

@@ -30,6 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.Library
+import app.music.pluck.extract.CollectionKind
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.LibraryAddCheck
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.collectAsState
 import app.music.pluck.extract.Collection
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NextPage
@@ -53,10 +61,11 @@ import kotlinx.coroutines.launch
 /**
  * An album or playlist's page: the cover, title, artist and number of songs, Play and Shuffle,
  * then the songs (numbered on albums). Tapping a song plays the list from it. Long playlists
- * load more as they're scrolled. Play and Shuffle use the songs loaded so far.
+ * load more as they're scrolled. Play and Shuffle use the songs loaded so far. The top bar's
+ * bookmark saves it to (or takes it out of) the library.
  */
 @Composable
-fun CollectionScreen(url: String, source: MusicSource, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
+fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val state = remember(url) { CollectionState(url, source, scope).also { it.load() } }
     val player = LocalPlayerState.current
@@ -65,9 +74,23 @@ fun CollectionScreen(url: String, source: MusicSource, onBack: () -> Unit, miniP
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val collection = state.collection
     val album = isAlbumUrl(url)
+    val isSaved by remember(url) { library.isSaved(url) }.collectAsState(initial = false)
 
     Scaffold(
-        topBar = { PageTopBar(if (scrolled) collection?.title else null, onBack) },
+        topBar = {
+            PageTopBar(if (scrolled) collection?.title else null, onBack) {
+                collection?.let { shown ->
+                    IconButton(onClick = {
+                        scope.launch { library.setSaved(shown, if (album) CollectionKind.Album else CollectionKind.Playlist, !isSaved) }
+                    }) {
+                        Icon(
+                            if (isSaved) Icons.Rounded.LibraryAddCheck else Icons.Rounded.LibraryAdd,
+                            stringResource(if (isSaved) R.string.remove_from_library else R.string.save_to_library),
+                        )
+                    }
+                }
+            }
+        },
         bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
     ) { padding ->
         val error = state.error

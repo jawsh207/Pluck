@@ -1,0 +1,152 @@
+package app.music.pluck.ui.library
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.music.pluck.R
+import app.music.pluck.data.Library
+import app.music.pluck.extract.Track
+import app.music.pluck.player.LocalPlayerState
+import app.music.pluck.ui.components.EmptyState
+import app.music.pluck.ui.components.LocalTrackActions
+import app.music.pluck.ui.components.PageTopBar
+import app.music.pluck.ui.components.PlayButtons
+import app.music.pluck.ui.components.TrackRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+
+/** Liked songs: everything the user hearted, most recent first, with Play and Shuffle. */
+@Composable
+fun LikedScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
+    SongListScreen(
+        title = stringResource(R.string.liked_songs),
+        songs = remember { library.likedSongs() },
+        emptyIcon = Icons.Rounded.Favorite,
+        emptyTitle = stringResource(R.string.liked_empty_title),
+        emptyBody = stringResource(R.string.liked_empty_body),
+        onBack = onBack,
+        miniPlayer = miniPlayer,
+    )
+}
+
+/**
+ * Recently played: every song played, most recent first, with Play and Shuffle. Each song's menu
+ * can take it out of the history, and the top bar clears it all (asking first).
+ */
+@Composable
+fun HistoryScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var clearing by remember { mutableStateOf(false) }
+    SongListScreen(
+        title = stringResource(R.string.recently_played),
+        songs = remember { library.recentlyPlayed() },
+        emptyIcon = Icons.Rounded.History,
+        emptyTitle = stringResource(R.string.history_empty_title),
+        emptyBody = stringResource(R.string.history_empty_body),
+        onBack = onBack,
+        miniPlayer = miniPlayer,
+        actions = {
+            IconButton(onClick = { clearing = true }) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.history_clear)) }
+        },
+        extraMenu = { track, close ->
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.history_remove)) },
+                leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                onClick = {
+                    close()
+                    scope.launch { library.forgetPlay(track.id) }
+                },
+            )
+        },
+    )
+    if (clearing) {
+        AlertDialog(
+            onDismissRequest = { clearing = false },
+            title = { Text(stringResource(R.string.history_clear)) },
+            text = { Text(stringResource(R.string.history_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    clearing = false
+                    scope.launch { library.clearHistory() }
+                }) { Text(stringResource(R.string.history_clear_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { clearing = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+/**
+ * A list of the library's songs under a top bar: Play and Shuffle, then the songs; tapping one
+ * plays the list from it. [extraMenu] adds items to each song's menu.
+ */
+@Composable
+private fun SongListScreen(
+    title: String,
+    songs: Flow<List<Track>>,
+    emptyIcon: ImageVector,
+    emptyTitle: String,
+    emptyBody: String,
+    onBack: () -> Unit,
+    miniPlayer: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    extraMenu: (@Composable ColumnScope.(track: Track, close: () -> Unit) -> Unit)? = null,
+) {
+    val list by songs.collectAsState(initial = null)
+    val player = LocalPlayerState.current
+    val trackActions = LocalTrackActions.current
+    Scaffold(
+        topBar = { PageTopBar(title, onBack, actions) },
+        bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
+    ) { padding ->
+        val tracks = list ?: return@Scaffold
+        if (tracks.isEmpty()) {
+            EmptyState(emptyIcon, emptyTitle, emptyBody, Modifier.padding(padding))
+            return@Scaffold
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item(key = "play") {
+                PlayButtons(onPlay = { trackActions.play(tracks, 0) }, onShuffle = { player?.play(tracks, shuffled = true) })
+            }
+            itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                TrackRow(
+                    track,
+                    onClick = { trackActions.play(tracks, index) },
+                    extraMenu = extraMenu?.let { extra ->
+                        val rowMenu: @Composable ColumnScope.(() -> Unit) -> Unit = { close -> extra(this, track, close) }
+                        rowMenu
+                    },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}

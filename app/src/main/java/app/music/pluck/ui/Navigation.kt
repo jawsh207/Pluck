@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.toMutableStateList
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -24,13 +25,31 @@ sealed interface Screen {
 
     /** The song playing, with all the controls and the queue. */
     data object NowPlaying : Screen
+
+    /** The user's liked songs. */
+    data object Liked : Screen
+
+    /** Recently played songs. */
+    data object History : Screen
+
+    /** One of the user's own playlists, by its id in the library. */
+    data class MyPlaylist(val id: Long) : Screen
 }
+
+/**
+ * Whether the screen reading it is the one on top. The screen under Now playing is kept drawn
+ * (so dragging Now playing down shows it), but isn't on top and mustn't take Back.
+ */
+val LocalOnTop = staticCompositionLocalOf { true }
 
 /** [Screen] as text, for saving the back stack. */
 fun Screen.encode(): String = when (this) {
     Screen.Home -> "home"
     Screen.Search -> "search"
     Screen.NowPlaying -> "playing"
+    Screen.Liked -> "liked"
+    Screen.History -> "history"
+    is Screen.MyPlaylist -> "myplaylist|$id"
     // Encoded, so an address can't contain the "|" that separates the parts.
     is Screen.Collection -> "collection|" + URLEncoder.encode(url, "UTF-8")
     is Screen.Artist -> "artist|" + URLEncoder.encode(url, "UTF-8")
@@ -43,6 +62,9 @@ fun decodeScreen(text: String): Screen? {
         "home" -> Screen.Home
         "search" -> Screen.Search
         "playing" -> Screen.NowPlaying
+        "liked" -> Screen.Liked
+        "history" -> Screen.History
+        "myplaylist" -> parts.getOrNull(1)?.toLongOrNull()?.let { Screen.MyPlaylist(it) }
         "collection" -> parts.getOrNull(1)?.let { Screen.Collection(URLDecoder.decode(it, "UTF-8")) }
         "artist" -> parts.getOrNull(1)?.let { Screen.Artist(URLDecoder.decode(it, "UTF-8")) }
         else -> null

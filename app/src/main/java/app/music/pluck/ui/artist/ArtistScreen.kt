@@ -33,6 +33,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.Library
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import app.music.pluck.extract.Artist
 import app.music.pluck.extract.CollectionSummary
 import app.music.pluck.extract.MusicSource
@@ -51,12 +57,13 @@ import app.music.pluck.ui.components.TrackRow
 /**
  * An artist's page: their picture, name and subscribers, Play and Shuffle for their songs, then
  * the songs and a row of their albums. Tapping a song plays the artist's songs from it; tapping
- * an album opens it.
+ * an album opens it. Follow (in the top bar) adds the artist to the library.
  */
 @Composable
 fun ArtistScreen(
     url: String,
     source: MusicSource,
+    library: Library,
     onBack: () -> Unit,
     onOpenCollection: (CollectionSummary) -> Unit,
     miniPlayer: @Composable () -> Unit,
@@ -77,9 +84,27 @@ fun ArtistScreen(
     val list = rememberLazyListState()
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val shown = artist
+    val scope = rememberCoroutineScope()
+    val following by remember(url) { library.isFollowed(url) }.collectAsState(initial = false)
 
     Scaffold(
-        topBar = { PageTopBar(if (scrolled) shown?.name else null, onBack) },
+        topBar = {
+            PageTopBar(if (scrolled) shown?.name else null, onBack) {
+                shown?.let { page ->
+                    if (following) {
+                        OutlinedButton(
+                            onClick = { scope.launch { library.setFollowed(url, page.name, page.pictureUrl, false) } },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) { Text(stringResource(R.string.following)) }
+                    } else {
+                        Button(
+                            onClick = { scope.launch { library.setFollowed(url, page.name, page.pictureUrl, true) } },
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) { Text(stringResource(R.string.follow)) }
+                    }
+                }
+            }
+        },
         bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
     ) { padding ->
         val failure = error

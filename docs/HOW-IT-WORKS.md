@@ -21,8 +21,8 @@ talks to the extractor is in one place (`extract/`), and GitHub Actions updates,
 releases the app by itself (see "Keeping up with YouTube" below). This works the same way as in
 Siphon, Pluck's sister app for video.
 
-There's no account, and nothing is stored about you yet. The Library tab, which will keep liked
-songs, playlists and history on the phone, is still to come.
+There's no account. Your library (liked songs, playlists, history, saved albums, followed
+artists and past searches) is kept on the phone, in a database that goes with Android's backups.
 
 ## Screens
 
@@ -33,12 +33,14 @@ its scroll position and typed text.
 | Screen | What it's for | File |
 | --- | --- | --- |
 | Home | The search bar above the Home and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
-| Home tab | An invitation to search, for now | `ui/PluckApp.kt` |
-| Library tab | Placeholder: will hold liked songs, playlists and history | `ui/PluckApp.kt` |
+| Home tab | Listen again, On repeat, your albums, artists you follow | `ui/home/HomeTab.kt` |
+| Library tab | Liked songs, Recently played, playlists, saved albums, followed artists | `ui/library/LibraryTab.kt` |
+| Liked songs, Recently played | The songs, with Play and Shuffle | `ui/library/SongListScreen.kt` |
+| One of your playlists | Its songs, which can be moved or removed; rename or delete it | `ui/library/MyPlaylistScreen.kt` |
 | Search | Suggestions while typing, then results with filters | `ui/search/SearchScreen.kt`, `ui/search/SearchState.kt` |
 | Album or playlist | Cover, title, songs, Play and Shuffle | `ui/collection/CollectionScreen.kt` |
 | Artist | Picture, songs, albums, Play and Shuffle | `ui/artist/ArtistScreen.kt` |
-| Now playing | Big artwork, seek bar, all the controls, and the queue | `ui/player/NowPlayingScreen.kt` |
+| Now playing | Big artwork, the heart, seek bar, all the controls, the queue; drag it down to close | `ui/player/NowPlayingScreen.kt` |
 
 Under every screen except Now playing sits the **mini player** (`ui/components/MiniPlayer.kt`)
 while something is queued: artwork, title, artist, play/pause and next, with a thin progress
@@ -79,6 +81,29 @@ Artist pages are YouTube Music's own: the artist's picture and audience, their t
 row of their albums and singles. Albums opened from there are YouTube Music album pages too. In
 the rare case YouTube Music lists no songs for an artist, Pluck searches for the artist's name
 and keeps only the songs credited to them (`extract/ArtistMatch.kt`).
+
+## Your library
+
+Everything you keep is in `data/`: the tables are in `Entities.kt`, the database (pluck.db) in
+`PluckDatabase.kt`, the queries in `Daos.kt`, and `Library.kt` is what the screens and the player
+use. Each entry keeps the song's title, artist and artwork, so the library shows and plays without
+going online first.
+
+- **Liked songs:** the heart on Now playing, or Like in any song's menu. Liked songs show a small
+  heart in lists.
+- **Playlists:** your own, made in the app. Add to playlist (in a song's menu or on Now playing)
+  opens a sheet of your playlists with ticks, and New playlist
+  (`ui/library/PlaylistDialogs.kt`). A playlist's songs can be moved to the top, up, down or to
+  the bottom, or taken out; the playlist can be renamed or deleted. This works as in Siphon.
+- **Recently played:** each song that starts playing is recorded, with how many times it's been
+  played (used for On repeat on Home). Songs can be taken out, or the history cleared.
+- **Saved albums and playlists, followed artists:** the bookmark on an album or playlist's page,
+  and Follow on an artist's.
+- **Past searches:** shown under the search field (all of them when it's empty), each with a
+  cross to forget it.
+
+Raising the database's version needs a migration that keeps everyone's library; the layout of
+each version is kept in `app/schemas`.
 
 ## Playing music
 
@@ -142,7 +167,7 @@ extractor couldn't read.
 
 | File | What it's for |
 | --- | --- |
-| `PluckApplication.kt` | Makes the HTTP client and the YouTube Music source once, for the whole app |
+| `PluckApplication.kt` | Makes the HTTP client, the YouTube Music source and the library once, for the whole app |
 | `MainActivity.kt` | The window everything is drawn in |
 | `res/values/strings.xml` | Every piece of text the app shows |
 | `res/drawable/ic_launcher_foreground.xml` | The launcher icon: a guitar pick with a note cut out |

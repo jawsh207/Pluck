@@ -7,8 +7,6 @@
     <string name="search_music">Search YouTube Music</string>
     <string name="home_empty_title">What do you want to hear?</string>
     <string name="home_empty_body">Search for a song, album or artist to start listening. When a song ends, radio picks up where it left off.</string>
-    <string name="library_empty_title">Your library is on its way</string>
-    <string name="library_empty_body">Liked songs, your playlists and recently played will live here.</string>
 
     <!-- Search -->
     <string name="back">Back</string>
@@ -38,6 +36,15 @@
     <string name="go_to_artist">Go to artist</string>
     <string name="queued_next">Playing next</string>
     <string name="queued_last">Added to queue</string>
+    <string name="liked">Liked</string>
+    <string name="like">Like</string>
+    <string name="unlike">Remove from liked songs</string>
+    <string name="added_to_liked">Added to liked songs</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="save_to_library">Save to library</string>
+    <string name="remove_from_library">Remove from library</string>
+    <string name="follow">Follow</string>
+    <string name="following">Following</string>
 
     <string name="subscribers_short">%1$s subscribers</string>
     <plurals name="subscribers">
@@ -48,6 +55,41 @@
         <item quantity="one">%1$s song</item>
         <item quantity="other">%1$s songs</item>
     </plurals>
+
+    <!-- Home and Library -->
+    <string name="listen_again">Listen again</string>
+    <string name="on_repeat">On repeat</string>
+    <string name="your_albums">Your albums</string>
+    <string name="liked_songs">Liked songs</string>
+    <string name="recently_played">Recently played</string>
+    <string name="playlists">Playlists</string>
+    <string name="playlists_empty">Make a playlist here, or add a song to one from its menu.</string>
+    <string name="saved_albums">Albums and playlists</string>
+    <string name="followed_artists">Artists you follow</string>
+    <string name="library_save_hint">Save albums and playlists with the bookmark on their page, and follow artists from theirs.</string>
+    <string name="liked_empty_title">No liked songs yet</string>
+    <string name="liked_empty_body">Tap the heart on the now-playing screen, or Like in a song\'s menu.</string>
+    <string name="history_empty_title">Nothing played yet</string>
+    <string name="history_empty_body">Songs you play will show up here.</string>
+    <string name="history_remove">Remove from history</string>
+    <string name="history_clear">Clear history</string>
+    <string name="history_clear_body">Forget every song you\'ve played? Liked songs and playlists stay.</string>
+    <string name="history_clear_confirm">Clear</string>
+    <string name="playlist_new">New playlist</string>
+    <string name="playlist_name">Name</string>
+    <string name="playlist_rename">Rename</string>
+    <string name="playlist_delete">Delete playlist</string>
+    <string name="playlist_delete_body">Delete “%1$s”? The songs stay on YouTube Music.</string>
+    <string name="playlist_empty_title">No songs yet</string>
+    <string name="playlist_empty_body">Add songs from their menu, or with Add to playlist on the now-playing screen.</string>
+    <string name="playlist_remove">Remove from playlist</string>
+    <string name="move_top">Move to top</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="move_bottom">Move to bottom</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="forget_search">Forget this search</string>
 
     <!-- Player -->
     <string name="play">Play</string>

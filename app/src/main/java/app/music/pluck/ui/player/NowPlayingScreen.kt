@@ -1,6 +1,30 @@
 package app.music.pluck.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import app.music.pluck.player.toTrack
+import app.music.pluck.ui.components.LocalLikedIds
+import app.music.pluck.ui.components.LocalTrackActions
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,9 +88,11 @@ import app.music.pluck.ui.components.Loading
 
 /**
  * The song playing, filling the screen: big artwork, title and artist (tap the artist to open
- * their page), the seek bar with times, and shuffle, previous, play/pause, next and repeat. The
- * queue opens from the top bar. If the song can't play, the reason shows under the title and
- * play tries again. With an empty queue it closes itself.
+ * their page), a heart to like it, the seek bar with times, and shuffle, previous, play/pause,
+ * next and repeat. The top bar opens the queue and a menu (add to playlist, go to artist).
+ * Dragging the screen down closes it, showing the screen below as it goes. If the song can't
+ * play, the reason shows under the title and play tries again. With an empty queue it closes
+ * itself.
  */
 @Composable
 fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
@@ -79,11 +105,47 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
     LaunchedEffect(item == null) { if (item == null) onBack() }
     if (item == null) return
     val meta = item.mediaMetadata
+    val track = remember(item) { item.toTrack() }
+    val actions = LocalTrackActions.current
+    val liked = track.id in LocalLikedIds.current
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().navigationBarsPadding(),
+    // Dragging the screen down slides it away to show the screen below, as Siphon's video page
+    // does; let go far enough down and it closes, otherwise it springs back.
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    val closeDistance = with(LocalDensity.current) { 160.dp.toPx() }
+    var height by remember { mutableFloatStateOf(0f) }
+    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) } }
+
+    // A Surface, so text and icons take the colours meant for this background (they'd otherwise
+    // default to black, which is unreadable in dark mode).
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { height = it.height.toFloat() }
+            .graphicsLayer {
+                translationY = offset.value
+                val shrink = (offset.value / size.height).coerceIn(0f, 1f)
+                shape = RoundedCornerShape((shrink * 400).coerceAtMost(32f).dp)
+                clip = offset.value > 0f
+            }
+            .draggable(
+                state = drag,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (offset.value > closeDistance || velocity > 2000f) {
+                        offset.animateTo(height, spring(stiffness = Spring.StiffnessMediumLow))
+                        onBack()
+                    } else {
+                        offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium))
+                    }
+                },
+            ),
     ) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.close_player)) }
             Text(
@@ -93,21 +155,55 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = { showQueue = true }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue)) }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_to_playlist)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                        onClick = {
+                            menu = false
+                            actions.addToPlaylist(track)
+                        },
+                    )
+                    track.artistUrl?.let { url ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.go_to_artist)) },
+                            leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                            onClick = {
+                                menu = false
+                                onOpenArtist(url)
+                            },
+                        )
+                    }
+                }
+            }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             Artwork(meta.artworkUri?.toString(), minOf(maxWidth, maxHeight), shape = RoundedCornerShape(28.dp))
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            Text(meta.title?.toString().orEmpty(), style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val artistUrl = item.artistUrl
-            Text(
-                meta.artist?.toString().orEmpty(),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (artistUrl != null) Modifier.clickable { onOpenArtist(artistUrl) } else Modifier,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(meta.title?.toString().orEmpty(), style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val artistUrl = item.artistUrl
+                    Text(
+                        meta.artist?.toString().orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (artistUrl != null) Modifier.clickable { onOpenArtist(artistUrl) } else Modifier,
+                    )
+                }
+                IconToggleButton(checked = liked, onCheckedChange = { actions.setLiked(track, it) }) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        stringResource(if (liked) R.string.unlike else R.string.like),
+                        tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             state.error?.let { error ->
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -122,6 +218,7 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
             Controls(state)
             Spacer(Modifier.height(24.dp))
         }
+    }
     }
 
     if (showQueue) {

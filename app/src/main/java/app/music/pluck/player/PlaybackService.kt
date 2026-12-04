@@ -44,7 +44,8 @@ import kotlinx.coroutines.runBlocking
  *   and the song carries on from where it stopped;
  * - a song YouTube won't play is skipped when there's another after it;
  * - as the last song in the queue starts, radio for it is added after it, so music keeps going,
- *   unless a repeat mode is on.
+ *   unless a repeat mode is on;
+ * - each song that starts is recorded in the library's history (Recently played).
  *
  * Audio pauses when headphones are unplugged and for calls.
  */
@@ -111,6 +112,11 @@ class PlaybackService : MediaLibraryService() {
     private inner class QueueKeeper(private val player: ExoPlayer, private val app: PluckApplication) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (mediaItem?.mediaId != retriedId) retriedId = null
+            // Each song that starts (or starts again) counts as played, for Recently played.
+            if (mediaItem != null) {
+                val track = mediaItem.toTrack()
+                scope.launch { app.library.recordPlay(track) }
+            }
             topUpWithRadio()
         }
 

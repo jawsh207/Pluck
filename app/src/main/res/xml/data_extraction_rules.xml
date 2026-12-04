@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings (and, later, the library) are the user's only copy (there's no account), so
+<!-- The library (pluck.db) and settings are the user's only copy (there's no account), so
      they go with Android's backups and device transfers. The cache of artwork
      and audio doesn't. -->
 <data-extraction-rules>
