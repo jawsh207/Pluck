@@ -31,10 +31,11 @@ internal fun List<Image>.pick(width: Int): String? =
     pickImage(map { ImageOption(it.url, it.width, it.height) }, width)
 
 /**
- * Whether a playlist address is an album's. YouTube Music keeps every album, single and EP as a
- * playlist whose id starts with "OLAK5uy_"; playlists people make have other ids.
+ * Whether an address is an album's. YouTube Music's album pages have "MPREb_" ids, and it also
+ * keeps every album, single and EP as a playlist whose id starts with "OLAK5uy_"; playlists
+ * people make have other ids.
  */
-fun isAlbumUrl(url: String): Boolean = url.contains("list=OLAK5uy_")
+fun isAlbumUrl(url: String): Boolean = url.contains("list=OLAK5uy_") || url.contains("/browse/MPREb_")
 
 /**
  * A list entry from the extractor as the app's [MusicItem], or null for kinds the app doesn't

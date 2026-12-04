@@ -47,7 +47,6 @@ import app.music.pluck.ui.components.PageTopBar
 import app.music.pluck.ui.components.PlayButtons
 import app.music.pluck.ui.components.SectionHeader
 import app.music.pluck.ui.components.TrackRow
-import app.music.pluck.ui.components.subscribersText
 
 /**
  * An artist's page: their picture, name and subscribers, Play and Shuffle for their songs, then
@@ -92,7 +91,7 @@ fun ArtistScreen(
                     PageHeader(
                         artwork = { Artwork(shown.pictureUrl, 160.dp, shape = CircleShape, person = true) },
                         title = shown.name,
-                        subtitle = subscribersText(shown.subscriberCount),
+                        subtitle = shown.audience ?: shown.subscribers?.let { stringResource(R.string.subscribers_short, it) },
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     PlayButtons(

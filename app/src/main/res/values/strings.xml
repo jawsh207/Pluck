@@ -39,6 +39,7 @@
     <string name="queued_next">Playing next</string>
     <string name="queued_last">Added to queue</string>
 
+    <string name="subscribers_short">%1$s subscribers</string>
     <plurals name="subscribers">
         <item quantity="one">%1$s subscriber</item>
         <item quantity="other">%1$s subscribers</item>

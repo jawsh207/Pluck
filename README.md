@@ -4,8 +4,21 @@ A YouTube Music player for Android 16 and up, audio only, built with Jetpack Com
 Material 3 Expressive, with the same look as Siphon, Gallery, Contacts and Dialtone: wallpaper
 colours, Google Sans Flex and the same bottom bar.
 
-No account and no Google services. Pluck reads YouTube Music the way a browser does, through
-[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), and plays only the sound.
+No account and no Google services. Pluck reads YouTube Music the way a browser does and plays
+only the sound. Everything it shows comes from YouTube Music's own catalog, so results are
+music: no vlogs, reactions or other plain-YouTube videos.
+
+## Where the music comes from
+
+Pluck works the way most YouTube Music apps do, in two parts:
+
+- **The catalog** (suggestions, artist pages, albums, radio) comes from YouTube Music's own
+  internal API, the one music.youtube.com uses, through a small client built into Pluck.
+- **Search and the audio itself** come through
+  [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), which runs YouTube
+  Music's search and turns a song into a playable audio-only file. That's the part YouTube
+  changes most often, and NewPipe's releases fix it quickly; Pluck picks those up by itself
+  (below).
 
 ## Why "Pluck"?
 
@@ -20,17 +33,18 @@ out of it.
 Early. Done so far:
 
 - The app's frame and theme, with the search bar above the Home and Library tabs.
-- **Search:** YouTube's suggestions while you type, then results for songs, videos, albums,
-  artists and playlists, with more loading as you scroll.
+- **Search:** YouTube Music's suggestions while you type, then results for songs, music
+  videos, albums, artists and playlists, with more loading as you scroll.
 - **Album and playlist pages:** cover, title, artist and songs, with Play and Shuffle.
-- **Artist pages:** picture, subscribers, their songs and a row of their albums, with Play and
-  Shuffle.
+- **Artist pages:** YouTube Music's artist page: picture, audience, top songs and a row of their
+  albums and singles, with Play and Shuffle.
 - **Playback:** background play with notification, lock-screen and headphone controls; a mini
   player at the bottom of every screen; a full now-playing screen with seek bar, shuffle,
   repeat and the queue (jump to a song or remove it).
 - **Queue:** play next, add to queue, start radio and go to artist from any song's menu.
-- **Radio:** a song played on its own is followed by radio for it, and whenever the queue's
-  last song starts, more radio is added after it, so music keeps going (unless repeat is on).
+- **Radio:** a song played on its own is followed by YouTube Music's radio for it, and whenever
+  the queue's last song starts, more radio is added after it, so music keeps going (unless
+  repeat is on).
 - Builds, releases and keeping up with YouTube's changes, all in GitHub Actions (below).
 
 Next: the Library (liked songs, your own playlists, recently played), caching songs for
@@ -63,7 +77,9 @@ refuse to build without the release key.
 ## Keeping up with YouTube
 
 YouTube changes its pages often, and NewPipe Extractor releases a fix each time. Pluck picks
-these up by itself, the same way Siphon does:
+these up by itself, the same way Siphon does. The nightly check also covers Pluck's own YouTube
+Music client; if YouTube Music changes in a way that breaks it, the check opens an issue, since
+that fix is made in Pluck itself:
 
 - **Updates:** Renovate (install the Renovate GitHub app on this repository) checks for new
   extractor releases every hour. Each one is built, unit-tested and run against the real

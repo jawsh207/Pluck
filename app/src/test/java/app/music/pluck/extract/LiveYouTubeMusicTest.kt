@@ -11,8 +11,9 @@ import org.junit.Test
 
 /**
  * Checks against the real YouTube Music that everything the app needs still works with the
- * current extractor: search for songs, albums and artists, an album's songs, an artist's page,
- * radio, and a song's audio (including that it actually downloads).
+ * current extractor and YouTube Music client: search for songs, albums and artists, suggestions,
+ * an album's songs, an artist's page and one of their albums, radio, and a song's audio
+ * (including that it actually downloads).
  *
  * Skipped unless Gradle runs with -Plive. CI runs it before every release, on every extractor
  * update, and nightly; a failure there means YouTube has changed something.
@@ -63,12 +64,16 @@ class LiveYouTubeMusicTest {
         assertTrue("album has no songs", album.tracks.items.isNotEmpty())
     }
 
-    @Test fun artistPage() = runBlocking {
+    @Test fun artistPageAndTheirAlbum() = runBlocking {
         val artists = source.search("daft punk", SearchFilter.Artists).items.filterIsInstance<ArtistSummary>()
         assertTrue("no artists found", artists.isNotEmpty())
         val artist = source.artist(artists.first().url)
         assertTrue("artist has no name", artist.name.isNotBlank())
-        assertTrue("artist has no songs or albums", artist.songs.isNotEmpty() || artist.albums.isNotEmpty())
+        assertTrue("artist has no songs", artist.songs.isNotEmpty())
+        assertTrue("artist has no albums", artist.albums.isNotEmpty())
+        // Albums on an artist's page are YouTube Music album pages, read by the app's own client.
+        val album = source.collection(artist.albums.first().url)
+        assertTrue("artist's album has no songs", album.tracks.items.isNotEmpty())
     }
 
     @Test fun radio() = runBlocking {

@@ -18,6 +18,7 @@ media3 = "1.8.0"
 # override this for a hotfix: see CONTRIBUTING.md, Automatic releases.
 # renovate: datasource=github-releases depName=TeamNewPipe/NewPipeExtractor
 newpipeExtractor = "v0.27.1"
+serializationJson = "1.9.0"
 junit = "4.13.2"
 
 [libraries]
@@ -38,6 +39,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

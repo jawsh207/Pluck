@@ -122,6 +122,8 @@ dependencies {
         implementation(libs.newpipe.extractor)
     }
     implementation(libs.okhttp)
+    // Reading YouTube Music's own answers (artist pages, albums, radio, suggestions).
+    implementation(libs.kotlinx.serialization.json)
     // Loading and caching album art and artist pictures, over the same OkHttp.
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)

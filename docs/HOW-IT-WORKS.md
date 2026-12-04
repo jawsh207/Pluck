@@ -6,12 +6,17 @@ programming knowledge needed. File paths are inside `app/src/main/java/app/music
 ## The big picture
 
 YouTube Music has no way in for apps without an account, and no official way to play its music
-in another app. Pluck instead reads YouTube Music's pages the way a web browser does, using
-**NewPipe Extractor**, a library made by the NewPipe project. The extractor knows how YouTube's
-pages are laid out and turns them into songs, albums, artists and playable audio.
+in another app. Pluck instead talks to YouTube Music the way its own web player does, in two
+parts, as most YouTube Music apps do:
 
-YouTube changes those pages now and then, which breaks the extractor until NewPipe releases a
-fix. Pluck is built so that fixes arrive without anyone touching the code: all the code that
+- **YouTube Music's own API** ("InnerTube", which music.youtube.com uses) for the catalog:
+  suggestions, artist pages, albums and radio. Pluck has a small client for it. Because it asks
+  YouTube Music rather than YouTube, only music comes back.
+- **NewPipe Extractor**, a library made by the NewPipe project, for search and for the audio:
+  it turns a song into a playable, audio-only file.
+
+YouTube changes how songs are delivered now and then, which breaks the extractor until NewPipe
+releases a fix. Pluck is built so that fixes arrive without anyone touching the code: all the code that
 talks to the extractor is in one place (`extract/`), and GitHub Actions updates, tests and
 releases the app by itself (see "Keeping up with YouTube" below). This works the same way as in
 Siphon, Pluck's sister app for video.
@@ -48,7 +53,7 @@ Contacts and Dialtone. Page headers, Play and Shuffle buttons and the loading sp
 
 ### Search
 
-While you type, YouTube's suggestions show under the field, asked for a quarter of a second after
+While you type, YouTube Music's suggestions show under the field, asked for a quarter of a second after
 you stop typing. The arrow at the end of a row copies it into the field to keep editing.
 
 Searching shows results with chips for Songs (the default), Videos, Albums, Artists and
@@ -70,10 +75,10 @@ Album and playlist pages load the first part of their songs, then more as you sc
 number their songs and show the album cover beside each. Play plays from the top, Shuffle in
 random order, and tapping a song plays the list from it.
 
-Artist pages show the artist's songs and a row of their albums, from their YouTube channel's
-tabs. Many artists' channels don't list them there, so then Pluck searches YouTube Music for the
-artist's name and keeps only the songs and albums credited to them (`extract/ArtistMatch.kt`).
-The page says so if it still finds nothing.
+Artist pages are YouTube Music's own: the artist's picture and audience, their top songs and a
+row of their albums and singles. Albums opened from there are YouTube Music album pages too. In
+the rare case YouTube Music lists no songs for an artist, Pluck searches for the artist's name
+and keeps only the songs credited to them (`extract/ArtistMatch.kt`).
 
 ## Playing music
 
@@ -96,9 +101,10 @@ The service also keeps the queue going:
 - If YouTube refuses a song's address because it expired, the address is looked up again and
   the song carries on where it stopped.
 - If YouTube won't play a song at all and there's another after it, that one plays instead.
-- When the last song in the queue starts, radio for it is added after it: YouTube Music's own
-  radio for the song, or YouTube's mix, or failing those the songs YouTube suggests next to it.
-  Songs already in the queue aren't added again. Radio isn't added while repeat is on.
+- When the last song in the queue starts, YouTube Music's radio for it is added after it (what
+  YouTube Music's own "up next" fills with). Songs already in the queue aren't added again.
+  Radio isn't added while repeat is on. Plain YouTube's suggested videos are never used, since
+  they aren't all music.
 
 ## Talking to YouTube
 
@@ -106,10 +112,15 @@ Everything the app asks of YouTube goes through one list of questions, `extract/
 search, suggestions, an album or playlist, an artist, radio, and a song's audio. The answer to
 each is one of the app's own types (`extract/Models.kt`), never the extractor's.
 
-`extract/NewPipeMusicSource.kt` answers those questions with the extractor, and
-`extract/Mapping.kt` turns the extractor's types into the app's. These are the only files that
-use the extractor (CI checks this), so when an extractor release changes its API, only they need
-fixing. `extract/HttpDownloader.kt` sends the extractor's requests, and `extract/YouTubeIds.kt`
+`extract/NewPipeMusicSource.kt` answers those questions. Search, playlists found by search and
+the audio go through the extractor, and `extract/Mapping.kt` turns its types into the app's.
+Suggestions, artists, albums and radio go through `extract/YouTubeMusicApi.kt`, which sends
+requests to YouTube Music's API, and `extract/MusicJson.kt`, which reads its answers. That
+reader looks for each piece by name wherever it sits in the answer, so small rearrangements on
+YouTube Music's side don't break it. The client doesn't hard-code which version of the web
+player it is: it asks the extractor, which works that out from YouTube Music itself. Only files
+in `extract/` use the extractor (CI checks this), so when an extractor release changes its API,
+only they need fixing. `extract/HttpDownloader.kt` sends the extractor's requests, and `extract/YouTubeIds.kt`
 and `extract/Images.kt` work out song ids from addresses and which size of artwork to load.
 
 When something goes wrong, the error says which kind (`SourceException` in `MusicSource.kt`):

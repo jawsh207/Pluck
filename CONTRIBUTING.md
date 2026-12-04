@@ -46,8 +46,10 @@ tests in `app/src/test`; add or update them with the logic. Run them with
 `./gradlew :app:testDebugUnitTest`.
 
 `LiveYouTubeMusicTest` checks the real YouTube Music: song, album and artist search,
-suggestions, an album's songs, an artist's page, radio, and a song's audio (and that it actually
-downloads). It's skipped unless Gradle gets `-Plive`. When something the app relies on is added
+suggestions, an album's songs, an artist's page and one of their albums, radio, and a song's
+audio (and that it actually downloads). It covers both NewPipe Extractor and Pluck's own YouTube
+Music client (`extract/YouTubeMusicApi.kt`, `extract/MusicJson.kt`); the client's readers also
+have offline tests against trimmed answers in `MusicJsonTest`. It's skipped unless Gradle gets `-Plive`. When something the app relies on is added
 to `MusicSource`, add a check for it here, since this test is what decides whether automatic
 updates and releases go out.
 

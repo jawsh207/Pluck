@@ -70,15 +70,17 @@ data class Collection(
 )
 
 /**
- * An artist's page: their picture and the first part of their songs and of their albums.
- * Either list may be empty when YouTube doesn't have it for this artist.
+ * An artist's page on YouTube Music: their picture, their top songs, and their albums and
+ * singles. [subscribers] is YouTube's own short count ("1.2M"), already in the phone's language;
+ * [audience] YouTube's whole "monthly audience" line, when it gives one. Either list may be empty.
  */
 data class Artist(
     val url: String,
     val name: String,
     val pictureUrl: String?,
     val bannerUrl: String?,
-    val subscriberCount: Long,
+    val subscribers: String?,
+    val audience: String?,
     val songs: List<Track>,
     val albums: List<CollectionSummary>,
 )

@@ -12,9 +12,6 @@ import okhttp3.OkHttpClient
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
-import org.schabi.newpipe.extractor.channel.ChannelInfo
-import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
-import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
@@ -24,7 +21,6 @@ import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
-import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -32,14 +28,16 @@ import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /**
  * [MusicSource] backed by NewPipe Extractor, which reads YouTube Music's pages and internal API
  * the way a browser would: no API key, no account. Each call runs on the IO dispatcher (the
  * extractor blocks while it fetches) and turns the extractor's errors into [SourceException]s.
  */
-class NewPipeMusicSource private constructor(private val youtube: StreamingService) : MusicSource {
+class NewPipeMusicSource private constructor(
+    private val youtube: StreamingService,
+    private val music: YouTubeMusicApi,
+) : MusicSource {
 
     override suspend fun search(query: String, filter: SearchFilter) = call {
         val info = SearchInfo.getInfo(youtube, searchQuery(query, filter))
@@ -50,11 +48,13 @@ class NewPipeMusicSource private constructor(private val youtube: StreamingServi
         SearchInfo.getMoreItems(youtube, searchQuery(query, filter), page.page).toResults(filter == SearchFilter.Albums)
     }
 
-    override suspend fun suggestions(query: String) = call {
-        youtube.suggestionExtractor.suggestionList(query)
-    }
+    override suspend fun suggestions(query: String) = call { music.suggestions(query) }
 
     override suspend fun collection(url: String) = call {
+        // YouTube Music's album pages ("MPREb_…", as artist pages link them) come from YouTube
+        // Music itself; albums and playlists found by search are playlist addresses NewPipe reads.
+        val albumId = browseIdOf(url)?.takeIf { it.startsWith("MPREb_") }
+        if (albumId != null) return@call music.album(albumId, url)
         val info = PlaylistInfo.getInfo(youtube, url)
         val artwork = info.thumbnails.pick(ARTWORK_WIDTH)
         val album = isAlbumUrl(url)
@@ -75,30 +75,14 @@ class NewPipeMusicSource private constructor(private val youtube: StreamingServi
     }
 
     override suspend fun artist(url: String) = call {
-        val info = ChannelInfo.getInfo(youtube, url)
-        val songsTab = info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.TRACKS }
-            ?: info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.VIDEOS }
-        val albumsTab = info.tabs.firstOrNull { it.contentFilters.firstOrNull() == ChannelTabs.ALBUMS }
-        val songs = songsTab?.let { tab -> tabItems(tab).mapNotNull { (it as? StreamInfoItem)?.toTrack() } }.orEmpty()
-        val albums = albumsTab?.let { tab ->
-            tabItems(tab).mapNotNull { it.toMusicItem(albums = true) as? CollectionSummary }
-        }.orEmpty()
-        Artist(
-            url = info.url,
-            name = info.name,
-            pictureUrl = info.avatars.pick(PICTURE_WIDTH),
-            bannerUrl = info.banners.pick(BANNER_WIDTH),
-            subscriberCount = info.subscriberCount,
-            // Many artists' channels (YouTube Music's own artist pages especially) list no songs
-            // or releases, so then they're found by searching the artist's name.
-            songs = songs.ifEmpty {
-                searchByArtist(info.name, SearchFilter.Songs).filterIsInstance<Track>()
-                    .filter { isByArtist(info.name, info.url, it.artist, it.artistUrl) }
-            },
-            albums = albums.ifEmpty {
-                searchByArtist(info.name, SearchFilter.Albums).filterIsInstance<CollectionSummary>()
-                    .filter { isByArtist(info.name, info.url, it.artist, null) }
-            },
+        val id = browseIdOf(url) ?: throw SourceException.Unavailable("This isn't an artist's page", null)
+        val artist = music.artist(id, url)
+        // YouTube Music lists top songs for nearly every artist; if it doesn't, their songs are
+        // found by searching their name, keeping only songs credited to them.
+        if (artist.songs.isNotEmpty()) return@call artist
+        artist.copy(
+            songs = searchByArtist(artist.name, SearchFilter.Songs).filterIsInstance<Track>()
+                .filter { isByArtist(artist.name, url, it.artist, it.artistUrl) },
         )
     }
 
@@ -110,28 +94,19 @@ class NewPipeMusicSource private constructor(private val youtube: StreamingServi
         emptyList()
     }
 
-    /** The first part of a channel tab, or nothing if it can't be read; the rest of the page still shows. */
-    private fun tabItems(tab: ListLinkHandler) = try {
-        ChannelTabInfo.getInfo(youtube, tab).relatedItems
-    } catch (_: Exception) {
-        emptyList()
-    }
-
     override suspend fun radio(videoId: String) = call {
-        // YouTube Music's own radio for the song, then the plain YouTube mix; both are playlists
-        // whose ids are built from the song's.
-        val mix = listOf("RDAMVM$videoId", "RD$videoId").firstNotNullOfOrNull { list ->
-            try {
-                PlaylistInfo.getInfo(youtube, "${videoUrlOf(videoId)}&list=$list")
-                    .relatedItems.mapNotNull { it.toTrack() }.takeIf { it.size > 1 }
-            } catch (_: Exception) {
-                // Not every song has a mix; fall back to the next kind.
-                null
-            }
+        // YouTube Music's own radio for the song; if that fails, the same radio read as a
+        // playlist through NewPipe. Never plain YouTube's suggestions, which aren't all music.
+        val radio = try {
+            music.radio(videoId)
+        } catch (_: SourceException) {
+            null
         }
-        (mix ?: StreamInfo.getInfo(youtube, videoUrlOf(videoId)).relatedItems.mapNotNull { (it as? StreamInfoItem)?.toTrack() })
-            .filter { it.id != videoId }
-            .distinctBy { it.id }
+        radio?.takeIf { it.isNotEmpty() }
+            ?: PlaylistInfo.getInfo(youtube, "${videoUrlOf(videoId)}&list=RDAMVM$videoId")
+                .relatedItems.mapNotNull { it.toTrack() }
+                .filter { it.id != videoId }
+                .distinctBy { it.id }
     }
 
     override suspend fun audio(videoId: String) = call {
@@ -172,7 +147,7 @@ class NewPipeMusicSource private constructor(private val youtube: StreamingServi
                 Localization.fromLocale(locale),
                 ContentCountry(locale.country.ifEmpty { "US" }),
             )
-            return NewPipeMusicSource(ServiceList.YouTube)
+            return NewPipeMusicSource(ServiceList.YouTube, YouTubeMusicApi(client, locale))
         }
 
         /**
