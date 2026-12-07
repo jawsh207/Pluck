@@ -3,6 +3,7 @@ package app.music.pluck.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -108,7 +109,13 @@ class PlaybackService : MediaLibraryService() {
         val resolve = { videoId: String -> resolveAudio(videoId) }
         // Network requests go through the song cache, keyed by the song and file rather than the
         // address (which changes each time it's looked up), so cached pieces are found again.
-        val network = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(app.httpClient))
+        // Refused or failed audio requests are written to the log, to see why a song stopped.
+        val audioClient = app.httpClient.newBuilder().addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (response.code >= 400) Log.w(TAG, "Audio request answered ${response.code}: ${chain.request().url.queryParameter("itag")} rn=${chain.request().url.queryParameter("rn")} range=${chain.request().url.queryParameter("range")}")
+            response
+        }.build()
+        val network = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(audioClient))
         val cached = CacheDataSource.Factory()
             .setCache(app.songCache)
             .setUpstreamDataSourceFactory(network)
@@ -169,11 +176,14 @@ class PlaybackService : MediaLibraryService() {
      * Remembers its loudness for volume levelling.
      */
     private fun resolveAudio(videoId: String): PlayableAudio {
+        val started = System.currentTimeMillis()
         val audio = app.downloads.playable(videoId) ?: try {
             runBlocking { app.source.audio(videoId, saveData = app.playerPrefs.saveData) }.also { app.audioMemory.remember(videoId, it) }
         } catch (e: SourceException) {
+            Log.w(TAG, "Looking up $videoId failed", e)
             (if (e is SourceException.Offline) app.audioMemory.recall(videoId) else null) ?: throw IOException(e.message, e)
         }
+        Log.i(TAG, "Found $videoId in ${System.currentTimeMillis() - started} ms: ${audio.mimeType}, manifest=${audio.dashManifest != null}")
         audio.loudnessDb?.let { loudness[videoId] = it }
         // The current song may have been waiting on this to even out its volume.
         scope.launch { applyLevel() }
@@ -217,6 +227,7 @@ class PlaybackService : MediaLibraryService() {
         val now = System.currentTimeMillis()
         if (now - (lastReload[item.mediaId] ?: 0) < RELOAD_GAP_MS) return false
         lastReload[item.mediaId] = now
+        Log.i(TAG, "Looking ${item.mediaId} up again at ${player.currentPosition} ms")
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
         // A new source for the same song looks its address up again.
@@ -268,6 +279,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.w(TAG, "Playback error on ${player.currentMediaItem?.mediaId} (${error.errorCodeName})", error)
             when {
                 isRefused(error) && reload(player) -> Unit
                 error.sourceException() is SourceException.Unavailable && player.hasNextMediaItem() -> {
@@ -429,6 +441,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** The library's folder ids, for Android Auto. */
     private companion object {
+        const val TAG = "PluckPlayer"
         const val ROOT = "root"
         const val LIKED = "liked"
         const val RECENT = "recent"
