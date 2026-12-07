@@ -80,7 +80,7 @@ import app.music.pluck.data.formatMillis
 import app.music.pluck.player.LocalPlayerState
 import app.music.pluck.player.PlayerState
 import app.music.pluck.player.artistUrl
-import app.music.pluck.player.sourceException
+import app.music.pluck.player.lookupProblem
 import app.music.pluck.player.toTrack
 import app.music.pluck.ui.components.Artwork
 import app.music.pluck.ui.components.Loading
@@ -260,7 +260,7 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
                 state.error?.let { error ->
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        error.sourceException()?.message ?: stringResource(R.string.playback_failed),
+                        error.lookupProblem() ?: stringResource(R.string.playback_failed_code, error.errorCode),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )

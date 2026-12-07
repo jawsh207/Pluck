@@ -43,6 +43,12 @@ interface MusicSource {
      * hours, so it's asked for just before playing.
      */
     suspend fun audio(videoId: String, saveData: Boolean = false): PlayableAudio
+
+    /**
+     * How loud [videoId] is, in decibels against YouTube's target (for evening out the volume),
+     * or null if unknown. A separate request, so it's only asked for when levelling is on.
+     */
+    suspend fun loudness(videoId: String): Float? = null
 }
 
 /** Why a [MusicSource] call failed, in terms a screen can explain to the user. */

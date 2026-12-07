@@ -45,9 +45,14 @@ class ResolvingAudioSource(
     override fun prepareSourceInternal(mediaTransferListener: TransferListener?) {
         super.prepareSourceInternal(mediaTransferListener)
         released = false
+        handler = Util.createHandlerForCurrentLooper()
+        lookUp()
+    }
+
+    /** Looks the song's audio up (on [executor]) and prepares the real source from it. */
+    private fun lookUp() {
+        val playerThread = handler ?: return
         error = null
-        val playerThread = Util.createHandlerForCurrentLooper()
-        handler = playerThread
         pending = executor.submit {
             val result = runCatching { resolve(mediaItem.mediaId) }
             playerThread.post {
@@ -64,8 +69,16 @@ class ResolvingAudioSource(
         }
     }
 
+    /**
+     * Reports a failed lookup once. The player stays prepared after an error, so this source isn't
+     * prepared again when play is pressed; the lookup is started again here instead, so trying
+     * again really does try again (a passing hiccup doesn't leave the song stuck).
+     */
     override fun maybeThrowSourceInfoRefreshError() {
-        error?.let { throw it }
+        error?.let {
+            lookUp()
+            throw it
+        }
         super.maybeThrowSourceInfoRefreshError()
     }
 
@@ -95,3 +108,21 @@ class ResolvingAudioSource(
 /** The [SourceException] behind a playback error, if it came from looking up a song's audio. */
 fun Throwable.sourceException(): SourceException? =
     generateSequence(this) { it.cause }.firstNotNullOfOrNull { it as? SourceException }
+
+/**
+ * A song's audio couldn't be looked up, with the reason to show ([message], from the
+ * [SourceException] behind it). Its own type because a playback error reaches the screens through
+ * the media session, which keeps only the type and message of what caused it.
+ */
+class AudioLookupException(message: String, cause: Throwable? = null) : IOException(message, cause) {
+    /** The form the media session rebuilds it in, from the message alone. */
+    constructor(message: String) : this(message, null)
+}
+
+/**
+ * What to tell the listener about a playback error: why the song's audio couldn't be looked up,
+ * if that's what happened, or null for anything else.
+ */
+fun Throwable.lookupProblem(): String? =
+    generateSequence(this) { it.cause }.firstNotNullOfOrNull { (it as? AudioLookupException)?.message ?: (it as? SourceException)?.message }
+

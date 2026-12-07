@@ -102,6 +102,7 @@
     <string name="close_player">Close</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="playback_failed">This song couldn\'t play. Tap play to try again.</string>
+    <string name="playback_failed_code">This song couldn\'t play (error %1$d). Tap play to try again.</string>
     <string name="player_not_ready">The player is still starting. Try again in a moment.</string>
 
     <!-- Settings -->

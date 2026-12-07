@@ -104,7 +104,9 @@ class Downloads(private val context: Context, private val client: OkHttpClient) 
             val id = next.track.id
             set(id) { it.copy(state = DownloadState.Downloading, progress = 0f) }
             try {
-                val audio = source.audio(id, saveData = false)
+                val audio = source.audio(id, saveData = false).let { found ->
+                    found.copy(loudnessDb = runCatching { source.loudness(id) }.getOrNull())
+                }
                 val file = withContext(Dispatchers.IO) { fetch(id, audio) }
                 set(id) { it.copy(state = DownloadState.Done, file = file.path, mimeType = audio.mimeType, loudnessDb = audio.loudnessDb, progress = 1f) }
             } catch (e: SourceException.Offline) {

@@ -4,6 +4,8 @@ name: Playback soak
 # many songs: builds the test app for the emulator, plays songs with radio for a while (some
 # ending by themselves, then skipping), and prints the player's log and how often music was
 # playing (scripts/ci/playback-soak.sh). For tracking down songs that stop after a few.
+# YouTube usually refuses audio to GitHub's own machines ("confirm you're not a bot"), so a
+# real check needs a self-hosted runner on a home connection (runs-on below).
 
 on:
   workflow_dispatch:

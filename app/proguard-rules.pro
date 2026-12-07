@@ -16,3 +16,7 @@
 
 # Room creates the generated database through its no-argument constructor.
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# A playback error's cause is rebuilt by the media session from its class name and message, so
+# the lookup error keeps its name-and-message constructor.
+-keep class app.music.pluck.player.AudioLookupException { <init>(java.lang.String); }

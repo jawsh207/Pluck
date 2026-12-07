@@ -12,7 +12,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -56,6 +55,9 @@ import kotlinx.coroutines.runBlocking
 /** Playback that's waited for data this long without moving is treated as stuck. */
 private const val STALL_MS = 15_000L
 
+/** How long to wait before asking YouTube again when it asks to confirm we're not a bot. */
+private val BLOCKED_RETRY_MS = longArrayOf(3_000, 8_000)
+
 /** After a reload, the same song isn't reloaded again for this long, so a real outage doesn't loop. */
 private const val RELOAD_GAP_MS = 120_000L
 
@@ -77,10 +79,11 @@ private const val RELOAD_GAP_MS = 120_000L
  * It also looks after the queue, as Siphon's PlaybackCare does for videos:
  * - if YouTube says "too many requests", the piece is tried again after a wait
  *   ([YouTubeRetryPolicy]);
- * - if a song's address has expired or vanished (YouTube answers 403, 404 or 410), or playback
- *   has waited [STALL_MS] for data, the song's audio is looked up again and it carries on from
- *   the same point (at most once every two minutes per song, so a real outage doesn't loop);
- * - a song YouTube won't play is skipped when there's another after it;
+ * - if a song fails to load or play (its address expired, a piece of it failed), or playback has
+ *   waited [STALL_MS] for data, the song's audio is looked up again and it carries on from the
+ *   same point (at most once every two minutes per song, so a real outage doesn't loop);
+ * - a song YouTube won't play, or one that fails again, is skipped when there's another after it,
+ *   and moving to another song after an error plays it;
  * - as the last song in the queue starts, radio for it is added after it, so music keeps going,
  *   unless a repeat mode is on or radio is off in Settings (music videos left out if Settings
  *   hides them);
@@ -171,23 +174,45 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Finds the audio to play for [videoId] (on a lookup thread): its download, or YouTube's file,
-     * or with no connection the file last found for it (the song cache may have its data).
-     * Remembers its loudness for volume levelling.
+     * Finds the audio to play for [videoId] (on a lookup thread): its download, or YouTube's file.
+     * If YouTube asks to confirm we're not a bot, which it does now and then after several songs,
+     * it's asked again after a short wait, twice. With no connection, or still blocked, the file
+     * last found for the song is used, so a song in the song cache still plays. Its loudness is
+     * looked up alongside when volume levelling is on.
      */
     private fun resolveAudio(videoId: String): PlayableAudio {
         val started = System.currentTimeMillis()
-        val audio = app.downloads.playable(videoId) ?: try {
-            runBlocking { app.source.audio(videoId, saveData = app.playerPrefs.saveData) }.also { app.audioMemory.remember(videoId, it) }
-        } catch (e: SourceException) {
-            Log.w(TAG, "Looking up $videoId failed", e)
-            (if (e is SourceException.Offline) app.audioMemory.recall(videoId) else null) ?: throw IOException(e.message, e)
-        }
+        val audio = app.downloads.playable(videoId) ?: lookUpAudio(videoId)
         Log.i(TAG, "Found $videoId in ${System.currentTimeMillis() - started} ms: ${audio.mimeType}, manifest=${audio.dashManifest != null}")
         audio.loudnessDb?.let { loudness[videoId] = it }
+        if (audio.loudnessDb == null && app.playerPrefs.levelVolume && videoId !in loudness) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { app.source.loudness(videoId) }.getOrNull()?.let { loudness[videoId] = it }
+                launch(Dispatchers.Main) { applyLevel() }
+            }
+        }
         // The current song may have been waiting on this to even out its volume.
         scope.launch { applyLevel() }
         return audio
+    }
+
+    /** YouTube's audio for [videoId], trying again when blocked; see [resolveAudio]. */
+    private fun lookUpAudio(videoId: String): PlayableAudio {
+        var attempt = 0
+        while (true) {
+            try {
+                return runBlocking { app.source.audio(videoId, saveData = app.playerPrefs.saveData) }
+                    .also { app.audioMemory.remember(videoId, it) }
+            } catch (e: SourceException) {
+                Log.w(TAG, "Looking up $videoId failed (attempt ${attempt + 1})", e)
+                if (e is SourceException.Blocked && attempt < BLOCKED_RETRY_MS.size) {
+                    Thread.sleep(BLOCKED_RETRY_MS[attempt++])
+                    continue
+                }
+                val fallback = if (e is SourceException.Offline || e is SourceException.Blocked) app.audioMemory.recall(videoId) else null
+                return fallback ?: throw AudioLookupException(e.message ?: getString(R.string.playback_failed), e)
+            }
+        }
     }
 
     /** Sets the player's volume (and the enhancer) for the current song's loudness. */
@@ -255,6 +280,8 @@ class PlaybackService : MediaLibraryService() {
     /** Retries stuck and expired songs, skips unplayable ones, keeps the queue going with radio, and keeps the rest in step. */
     private inner class QueueKeeper(private val player: ExoPlayer) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // After an error the player stops; moving to another song should play it, not sit there.
+            if (mediaItem != null && player.playbackState == Player.STATE_IDLE && player.playerError != null) player.prepare()
             // Each song that starts (or starts again) counts as played, for Recently played.
             if (mediaItem != null && app.playerPrefs.keepHistory) {
                 val track = mediaItem.toTrack()
@@ -280,9 +307,12 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Playback error on ${player.currentMediaItem?.mediaId} (${error.errorCodeName})", error)
+            val unavailable = error.sourceException() is SourceException.Unavailable
             when {
-                isRefused(error) && reload(player) -> Unit
-                error.sourceException() is SourceException.Unavailable && player.hasNextMediaItem() -> {
+                // Anything but YouTube refusing the song for good: look it up afresh and carry on.
+                !unavailable && reload(player) -> Unit
+                // Otherwise move on, so the music doesn't stop on one bad song.
+                player.hasNextMediaItem() && (unavailable || error.sourceException() == null) -> {
                     player.seekToNextMediaItem()
                     player.prepare()
                 }
@@ -311,12 +341,6 @@ class PlaybackService : MediaLibraryService() {
                 player.addMediaItems(radioAdditions(queued, wanted).map(::mediaItemFor))
             }
         }
-
-        /** Whether [error] is YouTube refusing an address that has expired or vanished. */
-        private fun isRefused(error: PlaybackException): Boolean =
-            generateSequence<Throwable>(error) { it.cause }.any {
-                it is HttpDataSource.InvalidResponseCodeException && it.responseCode in setOf(403, 404, 410)
-            }
     }
 
     /**
@@ -455,13 +479,16 @@ class PlaybackService : MediaLibraryService() {
 }
 
 /**
- * The song cache's key for a request: the song and file (YouTube's "id" and "itag" in the
- * address) rather than the whole address, which changes every time the song is looked up. Other
+ * The song cache's key for a request: the song and file (YouTube's "id", "itag", "clen" (the
+ * file's length) and "xtags" (which variant, such as volume-normalised audio) in the address)
+ * rather than the whole address, which changes every time the song is looked up. Two different
+ * files never share a key, so a cached piece of one is never played as part of another. Other
  * addresses are their own key.
  */
 fun songCacheKey(spec: DataSpec): String {
     val uri = spec.uri
-    val id = runCatching { uri.getQueryParameter("id") }.getOrNull()
-    val itag = runCatching { uri.getQueryParameter("itag") }.getOrNull()
-    return if (id != null && itag != null) "yt:$id:$itag" else spec.key ?: uri.toString()
+    fun part(name: String) = runCatching { uri.getQueryParameter(name) }.getOrNull()
+    val id = part("id")
+    val itag = part("itag")
+    return if (id != null && itag != null) "yt:$id:$itag:${part("clen").orEmpty()}:${part("xtags").orEmpty()}" else spec.key ?: uri.toString()
 }

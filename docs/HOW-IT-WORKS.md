@@ -157,10 +157,16 @@ address found for each song is also kept (`data/AudioMemory.kt`), so a cached so
 no connection.
 
 When YouTube answers "too many requests", the request is retried after a wait
-(`player/YouTubeRetryPolicy.kt`, from Siphon). If a song stays loading for 15 seconds, its
-address is looked up again and it carries on from the same spot.
+(`player/YouTubeRetryPolicy.kt`, from Siphon). When it asks to confirm we're not a bot (it does
+now and then after several songs), the song is asked for again after 3 and then 8 seconds, and a
+song in the song cache plays from there. If a song fails to load or play, or stays loading for
+15 seconds, its address is looked up again and it carries on from the same spot; if it fails
+again it's skipped. Pressing play after an error, or moving to another song, really tries again:
+a failed lookup is started afresh rather than the old failure being reported again. The error
+shown is the real reason when the lookup failed, or the player's error number otherwise.
 
-Each song's loudness, from YouTube's player answer, evens out the volume: loud songs are turned
+Each song's loudness, from YouTube's player answer (asked for only when levelling is on, after the
+song is found, so it never holds a song up), evens out the volume: loud songs are turned
 down and quiet ones up a little (`player/AudioEffects.kt`, which also runs the equalizer). The
 sleep timer (`player/SleepTimer.kt`) pauses after some minutes or at the end of the song.
 

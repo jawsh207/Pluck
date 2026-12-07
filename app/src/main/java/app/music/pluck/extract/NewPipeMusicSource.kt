@@ -140,10 +140,10 @@ class NewPipeMusicSource private constructor(
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .map { it.toOption(info.duration) }
         val chosen = chooseAudio(options, saveData) ?: throw SourceException.Unavailable("This song has no audio YouTube will play", null)
-        // How loud the song is, for evening out the volume; playing doesn't wait on it failing.
-        val loudness = runCatching { music.loudness(videoId) }.getOrNull()
-        PlayableAudio(chosen.url, chosen.mimeType, chosen.dashManifest, loudness)
+        PlayableAudio(chosen.url, chosen.mimeType, chosen.dashManifest)
     }
+
+    override suspend fun loudness(videoId: String): Float? = call { music.loudness(videoId) }
 
     /** The extractor's query for [query] with YouTube Music's own filter for [filter]. */
     private fun searchQuery(query: String, filter: SearchFilter) = youtube.searchQHFactory.fromQuery(
