@@ -153,9 +153,9 @@ fun PluckApp() {
     val likedIds by remember { library.likedIds() }.collectAsState(initial = emptySet())
     var addingToPlaylist by remember { mutableStateOf<Track?>(null) }
     // YouTube Music's Home and Explore pages, kept while the app runs so switching tabs or
-    // screens doesn't reload them.
-    val homeShelves = remember { ShelvesState(app.source::home, scope) }
-    val exploreShelves = remember { ShelvesState(app.source::explore, scope) }
+    // screens doesn't reload them, and on the phone so the next launch shows them at once.
+    val homeShelves = remember { ShelvesState("home", app.shelfCache, app.source::home, scope) }
+    val exploreShelves = remember { ShelvesState("explore", app.shelfCache, app.source::explore, scope) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)

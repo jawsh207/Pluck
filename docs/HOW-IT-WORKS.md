@@ -90,9 +90,11 @@ and keeps only the songs credited to them (`extract/ArtistMatch.kt`).
 ### Home and Explore
 
 Home and Explore show YouTube Music's own pages of that name, as rows ("shelves") of songs,
-albums, playlists and artists, so there's plenty there before anything has been played. They're
-loaded the first time each tab is shown and kept while the app runs; pulling a tab down loads it
-again. On Home, the user's own rows (Listen again, On repeat, their albums, artists they follow)
+albums, playlists and artists, so there's plenty there before anything has been played. Each is
+kept on the phone (`data/ShelfCache.kt`, like Siphon's list cache), so the app opens showing
+what it showed last time, with no spinner and even offline; if that copy is more than half an
+hour old, a fresh one loads behind it and replaces it (`ui/home/ShelvesState.kt`). Only the very
+first launch waits on YouTube Music. Pulling a tab down loads it again. On Home, the user's own rows (Listen again, On repeat, their albums, artists they follow)
 come first once there's something in them. Tapping a song plays it with radio after it; albums,
 playlists and artists open their page. YouTube Music's own playlists ("RDCLAK…") are read from
 YouTube Music like albums are.
@@ -162,6 +164,15 @@ player it is: it asks the extractor, which works that out from YouTube Music its
 in `extract/` use the extractor (CI checks this), so when an extractor release changes its API,
 only they need fixing. `extract/HttpDownloader.kt` sends the extractor's requests, and `extract/YouTubeIds.kt`
 and `extract/Images.kt` work out song ids from addresses and which size of artwork to load.
+
+Recent answers (albums, artists, playlists, searches, suggestions, radio) are kept in memory for
+10 to 30 minutes (`extract/CachingMusicSource.kt`, Siphon's CachingVideoSource for music), so
+going back to something seen a moment ago shows it at once. A song's audio address is never kept
+there, since it stops working after some hours.
+
+The window behind the app (before its first screen draws, and Android's launch splash) is the
+wallpaper's neutral colour, close to the app's own background, so opening Pluck doesn't flash
+black (`res/values/themes.xml`, `res/values-night/themes.xml`).
 
 When something goes wrong, the error says which kind (`SourceException` in `MusicSource.kt`):
 no connection, YouTube blocking for a while, a song that can't be played, or a page the

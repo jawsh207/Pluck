@@ -58,8 +58,8 @@ fun HomeTab(
     val list = rememberTopListState()
 
     PullToRefreshBox(
-        isRefreshing = shelves.loading && shelves.shelves != null,
-        onRefresh = { shelves.load(again = true) },
+        isRefreshing = shelves.refreshing,
+        onRefresh = shelves::reload,
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -110,10 +110,10 @@ fun LazyListScope.shelvesItems(state: ShelvesState, onOpen: (MusicItem) -> Unit,
     val error = state.error
     when {
         shown != null -> itemsIndexed(shown, key = { index, shelf -> "shelf:$index:${shelf.title}" }) { _, shelf -> ShelfRow(shelf.title, shelf.items, onOpen) }
-        error != null && alone -> item(key = "error") { ErrorState(error, { state.load(again = true) }, Modifier.fillParentMaxSize()) }
+        error != null && alone -> item(key = "error") { ErrorState(error, { state.reload() }, Modifier.fillParentMaxSize()) }
         error != null -> item(key = "error") {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { state.load(again = true) }) { Text(stringResource(R.string.load_more_failed)) }
+                TextButton(onClick = { state.reload() }) { Text(stringResource(R.string.load_more_failed)) }
             }
         }
         else -> item(key = "loading") {

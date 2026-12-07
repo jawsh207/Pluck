@@ -3,6 +3,8 @@ package app.music.pluck
 import android.app.Application
 import app.music.pluck.data.Library
 import app.music.pluck.data.PluckDatabase
+import app.music.pluck.data.ShelfCache
+import app.music.pluck.extract.CachingMusicSource
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NewPipeMusicSource
 import app.music.pluck.player.PlayerPrefs
@@ -18,8 +20,15 @@ class PluckApplication : Application() {
     /** The app's one HTTP client, shared by the extractor, the player and artwork loading. */
     val httpClient: OkHttpClient by lazy { NewPipeMusicSource.httpClient(cacheDir) }
 
-    /** YouTube Music, read through NewPipe Extractor in the phone's language and country. */
-    val source: MusicSource by lazy { NewPipeMusicSource.start(httpClient, Locale.getDefault()) }
+    /**
+     * YouTube Music, read through NewPipe Extractor and the app's own YouTube Music client in the
+     * phone's language and country, with recent answers kept for a while ([CachingMusicSource])
+     * so going back to something doesn't download it again.
+     */
+    val source: MusicSource by lazy { CachingMusicSource(NewPipeMusicSource.start(httpClient, Locale.getDefault())) }
+
+    /** Home and Explore as last shown, kept on the phone so the next launch shows them at once. */
+    val shelfCache: ShelfCache by lazy { ShelfCache(cacheDir) }
 
     /** The player's choices from Settings. */
     val playerPrefs: PlayerPrefs by lazy { PlayerPrefs(this) }

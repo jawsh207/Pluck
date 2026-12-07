@@ -23,8 +23,8 @@ fun ExploreTab(shelves: ShelvesState, onOpen: (MusicItem) -> Unit, modifier: Mod
     LaunchedEffect(shelves) { shelves.load() }
     val list = rememberTopListState()
     PullToRefreshBox(
-        isRefreshing = shelves.loading && shelves.shelves != null,
-        onRefresh = { shelves.load(again = true) },
+        isRefreshing = shelves.refreshing,
+        onRefresh = shelves::reload,
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {

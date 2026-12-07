@@ -52,6 +52,9 @@ Early. Done so far:
   from the first launch, with your own Listen again, On repeat, albums and artists above it once
   you've played something.
 - **Explore:** YouTube Music's new albums and singles, charts and trending songs and videos.
+- **Fast starts:** Home and Explore are kept on the phone and show at once on launch (a fresh
+  copy loads behind them when they're stale), recent albums, artists and searches are kept in
+  memory, and the launch window matches the app's colours instead of flashing black.
 - **Settings:** save data (smaller audio), keep playing with radio, keep or clear the history
   and past searches, and the version, YouTube support version, source code and licences.
 - **Now playing** can be dragged down to close it, as Siphon's video page can.
