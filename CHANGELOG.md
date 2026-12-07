@@ -1,3 +1,22 @@
 # Changelog
 
 What changed in each release, newest first. Each section becomes that release's notes.
+
+## 0.1.0
+
+The first release of Pluck: YouTube Music, audio only.
+
+- **Home, Explore and Library** tabs, with YouTube Music's own Home and Explore so it's never
+  empty, and your listening on top once you've played something.
+- **Search** with suggestions, and results for songs, albums, artists and playlists.
+- **Album, playlist and artist pages,** with Play, Shuffle and Download all.
+- **Playback** in the background, with the notification, lock screen, headphones, a mini player,
+  Now playing with the queue (drag to reorder), synced lyrics, a sleep timer, and radio that
+  keeps the music going.
+- **Your library** on the phone: liked songs, your own playlists, recently played, saved albums
+  and followed artists. Import a YouTube playlist by its link; export and import the whole
+  library from Settings.
+- **Downloads** for offline listening, and a cache of recent songs so replays use no data.
+- **Even out volume** and an **equalizer**.
+- **Home-screen widget** and **Android Auto**.
+- Option to hide music videos.
