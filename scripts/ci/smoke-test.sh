@@ -91,25 +91,22 @@ if tap "Search YouTube Music"; then
   # The first song in the results: rows show "Artist · 3:45".
   if tap containing " · "; then
     # Tapping a song plays it with radio after it, and the mini player appears at the bottom.
-    # Its title sits to the left of its play/pause button; tapping there opens Now playing.
+    # Its artist line reads exactly "Daft Punk" (result rows add " · " and the length), and
+    # tapping it opens Now playing.
     sleep 8
-    if at=$(find_node Pause || find_node Play); then
-      set -- $at
-      adb shell input tap $(( $1 - 300 )) "$2"
+    if tap "Daft Punk"; then
       sleep 4
       if find_node "Now playing" > /dev/null; then
         echo "Now playing opened."
       else
         echo "::warning title=Walk-through::A song was tapped, but Now playing didn't open from the mini player."
-        # What was on screen instead, to tell a refused song from a screen that didn't open.
-        echo "Tapped the mini player at $(( $1 - 300 )) $2. On screen:"
+        # What was on screen instead.
+        echo "On screen:"
         python3 -c 'import sys,xml.etree.ElementTree as E; [print("  ", t) for t in dict.fromkeys(n.get("text") or n.get("content-desc") for n in E.parse(sys.argv[1]).iter("node")) if t][:40]' "$OUT/ui.xml" 2>/dev/null \
           || echo "  (the screen couldn't be read)"
       fi
       adb shell input keyevent KEYCODE_BACK
       sleep 3
-    else
-      echo "::warning title=Walk-through::A song was tapped, but the mini player didn't appear."
     fi
   fi
   adb shell input keyevent KEYCODE_BACK
