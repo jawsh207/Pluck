@@ -101,6 +101,10 @@ if tap "Search YouTube Music"; then
         echo "Now playing opened."
       else
         echo "::warning title=Walk-through::A song was tapped, but Now playing didn't open from the mini player."
+        # What was on screen instead, to tell a refused song from a screen that didn't open.
+        echo "Tapped the mini player at $(( $1 - 300 )) $2. On screen:"
+        python3 -c 'import sys,xml.etree.ElementTree as E; [print("  ", t) for t in dict.fromkeys(n.get("text") or n.get("content-desc") for n in E.parse(sys.argv[1]).iter("node")) if t][:40]' "$OUT/ui.xml" 2>/dev/null \
+          || echo "  (the screen couldn't be read)"
       fi
       adb shell input keyevent KEYCODE_BACK
       sleep 3
