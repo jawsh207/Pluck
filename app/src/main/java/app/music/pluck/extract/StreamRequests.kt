@@ -4,6 +4,7 @@ import okhttp3.Interceptor
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -12,7 +13,8 @@ import java.util.concurrent.atomic.AtomicLong
  * NewPipe's player does. Without this they answer with HTTP 403 or slow to a crawl:
  *
  * - requests are sent as POST with the two-byte body YouTube's own apps send;
- * - each carries a request number (`rn`), counting up;
+ * - each carries a request number (`rn`), counting up from 1 for each file, as YouTube's own
+ *   players do;
  * - the part of the file wanted goes in the address (`range=start-end`) instead of a Range
  *   header. YouTube then answers 200 rather than 206, so the reply is relabelled as the partial
  *   content it is, or the player would think it got the file from the start;
@@ -22,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Other requests (thumbnails, pages) pass through unchanged.
  */
 class StreamRequests : Interceptor {
-    private val requestNumber = AtomicLong(0)
+    private val requestNumbers = ConcurrentHashMap<String, AtomicLong>()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -32,7 +34,11 @@ class StreamRequests : Interceptor {
         }
         val text = url.toString()
         val newUrl = url.newBuilder()
-        if (url.queryParameter("rn") == null) newUrl.addQueryParameter("rn", requestNumber.getAndIncrement().toString())
+        if (url.queryParameter("rn") == null) {
+            if (requestNumbers.size > 200) requestNumbers.clear()
+            val file = "${url.queryParameter("id")}:${url.queryParameter("itag")}"
+            newUrl.addQueryParameter("rn", requestNumbers.getOrPut(file) { AtomicLong(0) }.incrementAndGet().toString())
+        }
         val range = request.header("Range")?.let(::parseRange)
         if (range != null && url.queryParameter("range") == null) {
             newUrl.addQueryParameter("range", "${range.first}-${range.second ?: ""}")

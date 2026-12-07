@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.music.pluck.data.AudioMemory
 import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
+import app.music.pluck.data.PlaybackLog
 import app.music.pluck.data.PluckDatabase
 import app.music.pluck.data.ShelfCache
 import app.music.pluck.extract.CachingMusicSource
@@ -66,6 +67,9 @@ class PluckApplication : Application() {
     val songCache: SimpleCache by lazy {
         SimpleCache(File(cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(SONG_CACHE_BYTES), StandaloneDatabaseProvider(this))
     }
+
+    /** What went wrong while playing, for Settings → Playback log. */
+    val playbackLog: PlaybackLog by lazy { PlaybackLog(filesDir) }
 
     /** The last audio file found for each song, so cached songs play offline. */
     val audioMemory: AudioMemory by lazy { AudioMemory(cacheDir) }

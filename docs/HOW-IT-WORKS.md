@@ -163,7 +163,11 @@ song in the song cache plays from there. If a song fails to load or play, or sta
 15 seconds, its address is looked up again and it carries on from the same spot; if it fails
 again it's skipped. Pressing play after an error, or moving to another song, really tries again:
 a failed lookup is started afresh rather than the old failure being reported again. The error
-shown is the real reason when the lookup failed, or the player's error number otherwise.
+shown is the real reason when the lookup failed, or the player's error number otherwise. If
+three songs in a row fail, playback stops and says so instead of skipping through the queue.
+When YouTube is blocking, a song plays from the song cache only if all of it is there. What goes
+wrong is written to the playback log (`data/PlaybackLog.kt`, Settings → Playback log), which can
+be copied to report a problem.
 
 Each song's loudness, from YouTube's player answer (asked for only when levelling is on, after the
 song is found, so it never holds a song up), evens out the volume: loud songs are turned

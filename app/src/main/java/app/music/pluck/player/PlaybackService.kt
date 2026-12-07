@@ -24,6 +24,7 @@ import app.music.pluck.MainActivity
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
 import app.music.pluck.data.DownloadState
+import app.music.pluck.data.describeError
 import app.music.pluck.data.toTrack
 import app.music.pluck.extract.PlayableAudio
 import app.music.pluck.extract.SourceException
@@ -58,6 +59,9 @@ private const val STALL_MS = 15_000L
 /** How long to wait before asking YouTube again when it asks to confirm we're not a bot. */
 private val BLOCKED_RETRY_MS = longArrayOf(3_000, 8_000)
 
+/** How many songs in a row may fail and be skipped before playback stops instead. */
+private const val MAX_SKIPS = 3
+
 /** After a reload, the same song isn't reloaded again for this long, so a real outage doesn't loop. */
 private const val RELOAD_GAP_MS = 120_000L
 
@@ -82,8 +86,10 @@ private const val RELOAD_GAP_MS = 120_000L
  * - if a song fails to load or play (its address expired, a piece of it failed), or playback has
  *   waited [STALL_MS] for data, the song's audio is looked up again and it carries on from the
  *   same point (at most once every two minutes per song, so a real outage doesn't loop);
- * - a song YouTube won't play, or one that fails again, is skipped when there's another after it,
- *   and moving to another song after an error plays it;
+ * - a song YouTube won't play, or one that fails again, is skipped when there's another after it
+ *   (but after [MAX_SKIPS] in a row it stops and says so), and moving to another song after an
+ *   error plays it;
+ * - what goes wrong is written to the playback log (Settings → Playback log).
  * - as the last song in the queue starts, radio for it is added after it, so music keeps going,
  *   unless a repeat mode is on or radio is off in Settings (music videos left out if Settings
  *   hides them);
@@ -104,6 +110,7 @@ class PlaybackService : MediaLibraryService() {
     private var radioJob: Job? = null
     private var radioSeed: String? = null
     private var artworkJob: Job? = null
+    private var failedInARow = 0
     private lateinit var app: PluckApplication
 
     override fun onCreate() {
@@ -115,7 +122,10 @@ class PlaybackService : MediaLibraryService() {
         // Refused or failed audio requests are written to the log, to see why a song stopped.
         val audioClient = app.httpClient.newBuilder().addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
-            if (response.code >= 400) Log.w(TAG, "Audio request answered ${response.code}: ${chain.request().url.queryParameter("itag")} rn=${chain.request().url.queryParameter("rn")} range=${chain.request().url.queryParameter("range")}")
+            if (response.code >= 400) {
+                val url = chain.request().url
+                note("Audio request refused with ${response.code} (itag ${url.queryParameter("itag")}, client ${url.queryParameter("c")}, range ${url.queryParameter("range")})")
+            }
             response
         }.build()
         val network = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(audioClient))
@@ -183,7 +193,8 @@ class PlaybackService : MediaLibraryService() {
     private fun resolveAudio(videoId: String): PlayableAudio {
         val started = System.currentTimeMillis()
         val audio = app.downloads.playable(videoId) ?: lookUpAudio(videoId)
-        Log.i(TAG, "Found $videoId in ${System.currentTimeMillis() - started} ms: ${audio.mimeType}, manifest=${audio.dashManifest != null}")
+        val uri = android.net.Uri.parse(audio.url)
+        note("Found $videoId in ${System.currentTimeMillis() - started} ms (itag ${uri.getQueryParameter("itag")}, client ${uri.getQueryParameter("c")})")
         audio.loudnessDb?.let { loudness[videoId] = it }
         if (audio.loudnessDb == null && app.playerPrefs.levelVolume && !loudness.containsKey(videoId)) {
             scope.launch(Dispatchers.IO) {
@@ -205,14 +216,35 @@ class PlaybackService : MediaLibraryService() {
                     .also { app.audioMemory.remember(videoId, it) }
             } catch (e: SourceException) {
                 Log.w(TAG, "Looking up $videoId failed (attempt ${attempt + 1})", e)
+                note("Looking up $videoId failed (attempt ${attempt + 1}): ${describeError(e)}")
                 if (e is SourceException.Blocked && attempt < BLOCKED_RETRY_MS.size) {
                     Thread.sleep(BLOCKED_RETRY_MS[attempt++])
                     continue
                 }
-                val fallback = if (e is SourceException.Offline || e is SourceException.Blocked) app.audioMemory.recall(videoId) else null
+                // The last file found, but only when the song cache holds all of it: its address
+                // has likely expired, so anything not cached would only fail again.
+                val fallback = if (e is SourceException.Offline || e is SourceException.Blocked) {
+                    app.audioMemory.recall(videoId)?.takeIf(::fullyCached)
+                } else {
+                    null
+                }
+                if (fallback != null) note("Playing $videoId from the song cache")
                 return fallback ?: throw AudioLookupException(e.message ?: getString(R.string.playback_failed), e)
             }
         }
+    }
+
+    /** Writes [text] to the playback log (Settings → Playback log) and Android's log. */
+    private fun note(text: String) {
+        Log.i(TAG, text)
+        app.playbackLog.add(text)
+    }
+
+    /** Whether the song cache holds all of [audio]'s file, so it plays without YouTube. */
+    private fun fullyCached(audio: PlayableAudio): Boolean {
+        val uri = android.net.Uri.parse(audio.url)
+        val length = runCatching { uri.getQueryParameter("clen")?.toLong() }.getOrNull() ?: return false
+        return runCatching { app.songCache.isCached(songCacheKey(DataSpec(uri)), 0, length) }.getOrDefault(false)
     }
 
     /** Sets the player's volume (and the enhancer) for the current song's loudness. */
@@ -252,7 +284,7 @@ class PlaybackService : MediaLibraryService() {
         val now = System.currentTimeMillis()
         if (now - (lastReload[item.mediaId] ?: 0) < RELOAD_GAP_MS) return false
         lastReload[item.mediaId] = now
-        Log.i(TAG, "Looking ${item.mediaId} up again at ${player.currentPosition} ms")
+        note("Looking ${item.mediaId} up again at ${player.currentPosition / 1000} s")
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
         // A new source for the same song looks its address up again.
@@ -297,6 +329,8 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // The sleep timer's "end of song" paused the music.
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.sleepTimer.songEnded()
+            // Pressing play starts a fresh run of tries.
+            if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) failedInARow = 0
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) = app.effects.attach(audioSessionId)
@@ -307,16 +341,27 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Playback error on ${player.currentMediaItem?.mediaId} (${error.errorCodeName})", error)
+            note("Error on ${player.currentMediaItem?.mediaId}: ${error.errorCodeName}: ${describeError(error.cause ?: error)}")
             val unavailable = error.sourceException() is SourceException.Unavailable
             when {
                 // Anything but YouTube refusing the song for good: look it up afresh and carry on.
                 !unavailable && reload(player) -> Unit
+                // Several songs in a row failing means something bigger is wrong (YouTube
+                // blocking, no connection): stop and say so, rather than skip through the queue.
+                failedInARow >= MAX_SKIPS -> note("Stopped after $failedInARow songs in a row failed")
                 // Otherwise move on, so the music doesn't stop on one bad song.
                 player.hasNextMediaItem() && (unavailable || error.sourceException() == null) -> {
+                    failedInARow++
+                    note("Skipping ${player.currentMediaItem?.mediaId}")
                     player.seekToNextMediaItem()
                     player.prepare()
                 }
             }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // A song got going, so the run of failures is over.
+            if (playbackState == Player.STATE_READY) failedInARow = 0
         }
 
         /** Adds radio after the last song once it's playing, once per song. */
