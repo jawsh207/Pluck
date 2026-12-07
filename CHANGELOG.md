@@ -2,6 +2,18 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.1.2
+
+Fixes the player skipping through songs when they won't play.
+
+- If three songs in a row fail, playback stops and says why, instead of skipping on. Pressing
+  play tries again.
+- When YouTube is blocking for a while, a song plays from the song cache only if all of it is
+  there, so expired addresses aren't tried.
+- Audio requests are numbered for each song, as YouTube's own players do.
+- New in Settings: Playback log, a record of what went wrong when songs stopped or skipped, to
+  copy and share.
+
 ## 0.1.1
 
 Fixes songs stopping after a few have played.
