@@ -1,7 +1,7 @@
 name: Build APK
 
 # Two kinds of build, each with its own signing key:
-#   - Test builds: every push to main, every pull request (including Renovate's), and manual
+#   - Test builds: every push to main, every pull request (including Dependabot's), and manual
 #     runs. The `dev` variant ("Pluck Dev", app id app.music.pluck.dev), signed with the dev key
 #     so each one installs over the last.
 #   - Releases: called by release.yml (by hand, or automatically when YouTube support needs
@@ -42,19 +42,18 @@ concurrency:
   cancel-in-progress: ${{ !inputs.release }}
 
 jobs:
-  # The live YouTube tests: on Renovate's NewPipe Extractor updates (so one is only merged, and
-  # released, if YouTube really works with it), on release tags and the release branch (releases
-  # made by release.yml have passed them already), and on request. Never on pull requests from
-  # forks, since the tests may run on the owner's own machine (see live-tests.yml).
+  # The live YouTube tests: on release tags and the release branch (releases made by
+  # release.yml have passed them already), and on request. Extractor updates run them in
+  # extractor-update.yml. Never on pull requests, since the tests may run on the owner's own
+  # machine (see live-tests.yml).
   live:
     if: >-
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && contains(github.head_ref, 'newpipeextractor') && github.event.pull_request.head.repo.full_name == github.repository)
-      || (github.event_name == 'workflow_dispatch' && inputs.live)
+      (github.event_name == 'workflow_dispatch' && inputs.live)
       || ((startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release') && !inputs.release)
     uses: ./.github/workflows/live-tests.yml
     with:
       ref: ${{ inputs.ref || github.sha }}
-      drop_hotfix: ${{ github.event_name == 'pull_request' }}
+      drop_hotfix: false
 
   build:
     needs: live
@@ -67,9 +66,11 @@ jobs:
       contents: write        # to publish GitHub Releases
     env:
       IS_RELEASE: ${{ inputs.release || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release' }}
-      SHRUNK_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.shrunk }}
+      # Dependabot's library updates get the shrunk build and the emulator walk-through too, so
+      # one that compiles but crashes the app isn't merged (dependabot-merge.yml waits for this).
+      SHRUNK_TEST: ${{ (github.event_name == 'workflow_dispatch' && inputs.shrunk) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'dependabot/')) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
@@ -86,7 +87,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -98,7 +99,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # Picks the key for this kind of build. A release must have its key; a test build
       # without the dev key falls back to a throwaway one and says so.
@@ -186,7 +187,7 @@ jobs:
           echo "::notice title=${VARIANT} signing certificate SHA-256::$FP"
           echo "::notice title=APK size::$(du -h "$APK" | cut -f1) ($(stat -c %s "$APK") bytes)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pluck-${{ env.VARIANT }}-apk
           path: app/build/outputs/apk/${{ env.VARIANT }}/*.apk
@@ -194,14 +195,15 @@ jobs:
 
       # Room's record of the database layout. Commit it to app/schemas when the layout changes,
       # so later versions can be checked against it.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: database-schema
           path: app/schemas
           if-no-files-found: ignore
 
-      # Launch check: installs the release APK on an Android emulator and opens it. If it
-      # crashes or isn't running 15 seconds later, the release is not published. Release
+      # Launch check: installs the release APK on an Android emulator and walks through it
+      # (scripts/ci/smoke-test.sh: every tab, Settings, a search, a song playing). If it crashes
+      # or isn't running at the end, the release is not published. Release
       # builds are shrunk by R8, which test builds skip, so this catches what testing the
       # dev build can't (such as a class the extractor loads by name being stripped).
       - name: Enable KVM for the emulator
@@ -228,8 +230,7 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          script: |
-            adb install "$RUNNER_TEMP/emulator.apk" || touch "$RUNNER_TEMP/launch-failed"; adb logcat -c; adb shell am start -W -n app.music.pluck/.MainActivity; sleep 15; adb logcat -d -b crash > "$RUNNER_TEMP/crash.txt" || true; if adb shell pidof app.music.pluck > /dev/null && ! grep -q 'Process: app.music.pluck' "$RUNNER_TEMP/crash.txt"; then echo "Pluck opened and is still running."; else echo "Pluck did not stay open."; touch "$RUNNER_TEMP/launch-failed"; adb logcat -d -b main,system,crash | grep -iE 'app\.music\.pluck|AndroidRuntime|FATAL' | tail -60 >> "$RUNNER_TEMP/crash.txt"; fi
+          script: bash scripts/ci/smoke-test.sh "$RUNNER_TEMP/emulator.apk"
 
       - name: Report launch failure
         if: env.IS_RELEASE == 'true' || env.SHRUNK_TEST == 'true'
@@ -240,7 +241,7 @@ jobs:
             || cp "$RUNNER_TEMP/crash.txt" "$RUNNER_TEMP/trace.txt"
           trace=$(grep -E 'Exception|Error|Caused by|^\s*at |\sat ' "$RUNNER_TEMP/trace.txt" | head -40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           [ -z "$trace" ] && trace=$(tail -40 "$RUNNER_TEMP/trace.txt" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
-          echo "::error title=Release crashes on launch; not publishing::${trace:-The app was not running 15 seconds after opening.}"
+          echo "::error title=Release crashes on launch; not publishing::${trace:-The app was not running at the end of the walk-through.}"
           exit 1
 
       - name: Read version
@@ -259,33 +260,10 @@ jobs:
       # Releases page, so going back to one is a download away.
       - name: Publish GitHub Release
         if: env.IS_RELEASE == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ inputs.ref || github.sha }}
           name: Pluck ${{ env.RELEASE_TAG }}
           files: app/build/outputs/apk/release/*.apk
           body_path: ${{ runner.temp }}/notes.md
-
-  # When an extractor update doesn't build or doesn't work, says on the pull request where to
-  # look for what changed. Renovate leaves the update open until it's fixed.
-  explain-broken-update:
-    needs: [live, build]
-    if: ${{ always() && (github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && contains(github.head_ref, 'newpipeextractor') && github.event.pull_request.head.repo.full_name == github.repository) && (needs.live.result == 'failure' || needs.build.result == 'failure') }}
-    runs-on: ubuntu-24.04
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          VERSION=$(grep -E '^newpipeExtractor *=' gradle/libs.versions.toml | sed -E 's/.*"(.*)".*/\1/')
-          gh pr comment "$PR" --body "This extractor update didn't pass (see the failed checks), so it won't be merged or released.
-
-          - What changed in the extractor: https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/${VERSION}
-          - How NewPipe adapted its app: https://github.com/TeamNewPipe/NewPipe/pulls?q=is%3Apr+${VERSION}
-          - Pluck's code that talks to the extractor is all in \`app/src/main/java/app/music/pluck/extract/\` (mostly \`Mapping.kt\` and \`NewPipeMusicSource.kt\`).
-
-          Push a fix to this branch and the checks run again."

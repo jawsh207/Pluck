@@ -44,12 +44,13 @@ import app.music.pluck.data.Library
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.ui.components.Artwork
 import app.music.pluck.ui.components.SectionHeader
+import app.music.pluck.ui.components.rememberTopListState
 import kotlinx.coroutines.launch
 
 /**
  * The Library tab: Liked songs and Recently played at the top, then the user's own playlists
  * (with New playlist), saved albums and playlists, and followed artists. Everything here is kept
- * on the phone.
+ * on the phone. Tap the tab again to go back to the top.
  */
 @Composable
 fun LibraryTab(
@@ -68,7 +69,7 @@ fun LibraryTab(
     val artists by remember { library.followedArtists() }.collectAsState(initial = emptyList())
     var naming by remember { mutableStateOf(false) }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+    LazyColumn(modifier.fillMaxSize(), state = rememberTopListState(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item(key = "liked") {
             ShortcutRow(
                 Icons.Rounded.Favorite,

@@ -44,8 +44,10 @@ import kotlinx.coroutines.runBlocking
  *   and the song carries on from where it stopped;
  * - a song YouTube won't play is skipped when there's another after it;
  * - as the last song in the queue starts, radio for it is added after it, so music keeps going,
- *   unless a repeat mode is on;
- * - each song that starts is recorded in the library's history (Recently played).
+ *   unless a repeat mode is on or radio is off in Settings;
+ * - each song that starts is recorded in the library's history (Recently played), unless the
+ *   history is off in Settings;
+ * - songs play from the smallest audio file when Save data is on in Settings.
  *
  * Audio pauses when headphones are unplugged and for calls.
  */
@@ -62,7 +64,7 @@ class PlaybackService : MediaLibraryService() {
         val app = application as PluckApplication
         val resolve = { videoId: String ->
             try {
-                runBlocking { app.source.audio(videoId) }
+                runBlocking { app.source.audio(videoId, saveData = app.playerPrefs.saveData) }
             } catch (e: SourceException) {
                 throw IOException(e.message, e)
             }
@@ -113,7 +115,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (mediaItem?.mediaId != retriedId) retriedId = null
             // Each song that starts (or starts again) counts as played, for Recently played.
-            if (mediaItem != null) {
+            if (mediaItem != null && app.playerPrefs.keepHistory) {
                 val track = mediaItem.toTrack()
                 scope.launch { app.library.recordPlay(track) }
             }
@@ -146,7 +148,7 @@ class PlaybackService : MediaLibraryService() {
         /** Adds radio after the last song once it's playing, once per song. */
         private fun topUpWithRadio() {
             val count = player.mediaItemCount
-            if (count == 0 || player.repeatMode != Player.REPEAT_MODE_OFF) return
+            if (count == 0 || player.repeatMode != Player.REPEAT_MODE_OFF || !app.playerPrefs.radio) return
             if (player.currentMediaItemIndex != count - 1) return
             val seed = player.getMediaItemAt(count - 1).mediaId
             if (seed == radioSeed) return

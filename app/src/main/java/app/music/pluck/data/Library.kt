@@ -149,6 +149,9 @@ class Library(private val db: PluckDatabase) {
 
     /** Forgets a past search. */
     suspend fun forgetSearch(query: String) = searches.delete(query)
+
+    /** Forgets every past search. */
+    suspend fun clearSearches() = searches.clear()
 }
 
 /** A stored liked song's shared fields. */

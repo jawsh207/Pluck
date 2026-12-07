@@ -13,6 +13,12 @@ interface MusicSource {
     /** The next part of a search started with [search]. */
     suspend fun moreSearch(query: String, filter: SearchFilter, page: NextPage): Results<MusicItem>
 
+    /** YouTube Music's Home page for someone without an account: its shelves, in order. */
+    suspend fun home(): List<Shelf>
+
+    /** YouTube Music's Explore page: new releases, charts and what's trending, as shelves. */
+    suspend fun explore(): List<Shelf>
+
     /** YouTube's completions for what's been typed so far. */
     suspend fun suggestions(query: String): List<String>
 
@@ -32,10 +38,11 @@ interface MusicSource {
     suspend fun radio(videoId: String): List<Track>
 
     /**
-     * The audio file to play for [videoId], chosen from the files YouTube offers ([chooseAudio]).
-     * The address stops working after some hours, so it's asked for just before playing.
+     * The audio file to play for [videoId], chosen from the files YouTube offers ([chooseAudio]);
+     * with [saveData], the smallest instead of the best. The address stops working after some
+     * hours, so it's asked for just before playing.
      */
-    suspend fun audio(videoId: String): PlayableAudio
+    suspend fun audio(videoId: String, saveData: Boolean = false): PlayableAudio
 }
 
 /** Why a [MusicSource] call failed, in terms a screen can explain to the user. */

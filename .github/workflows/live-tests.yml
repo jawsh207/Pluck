@@ -3,7 +3,7 @@ name: Live YouTube tests
 # Runs LiveYouTubeMusicTest against the real YouTube. Called by the other workflows; never on its own.
 #
 # Where it runs: on GitHub's machines, unless the repository variable LIVE_RUNNER names a
-# self-hosted runner (for example "self-hosted"). YouTube refuses to give audio and video streams to data
+# self-hosted runner (for example "self-hosted"). YouTube refuses to give songs' audio to data
 # centres like GitHub's, so playback is only really checked on a machine with a home connection;
 # on GitHub's machines that check is reported as "not checked" rather than failing.
 
@@ -24,7 +24,7 @@ on:
         default: false
     outputs:
       playback_checked:
-        description: Whether audio streams were really checked ("false" when YouTube refused the machine)
+        description: Whether songs' audio was really checked ("false" when YouTube refused the machine)
         value: ${{ jobs.live.outputs.playback_checked }}
 
 jobs:
@@ -34,11 +34,11 @@ jobs:
     outputs:
       playback_checked: ${{ steps.tests.outputs.playback_checked }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -49,14 +49,14 @@ jobs:
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
       - if: steps.sdk.outputs.found != 'true'
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
       - name: Accept SDK licences
         run: |
           SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Test the updated extractor, not the hotfix pin
         if: inputs.drop_hotfix

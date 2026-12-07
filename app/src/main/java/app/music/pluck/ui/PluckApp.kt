@@ -1,10 +1,22 @@
 package app.music.pluck.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,12 +26,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBarItem
@@ -28,21 +47,31 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.data.Library
 import app.music.pluck.extract.ArtistSummary
 import app.music.pluck.extract.CollectionSummary
 import app.music.pluck.extract.MusicItem
@@ -55,35 +84,40 @@ import app.music.pluck.player.rememberPlayerState
 import app.music.pluck.ui.artist.ArtistScreen
 import app.music.pluck.ui.collection.CollectionScreen
 import app.music.pluck.ui.components.BottomBar
+import app.music.pluck.ui.components.LocalLikedIds
+import app.music.pluck.ui.components.LocalScrollToTop
 import app.music.pluck.ui.components.LocalTrackActions
 import app.music.pluck.ui.components.MiniPlayer
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
-import app.music.pluck.ui.player.NowPlayingScreen
-import app.music.pluck.ui.search.SearchScreen
+import app.music.pluck.ui.explore.ExploreTab
 import app.music.pluck.ui.home.HomeTab
+import app.music.pluck.ui.home.ShelvesState
 import app.music.pluck.ui.library.AddToPlaylistSheet
 import app.music.pluck.ui.library.HistoryScreen
 import app.music.pluck.ui.library.LibraryTab
 import app.music.pluck.ui.library.LikedScreen
 import app.music.pluck.ui.library.MyPlaylistScreen
-import app.music.pluck.ui.components.LocalLikedIds
-import app.music.pluck.data.Library
-import androidx.compose.runtime.collectAsState
+import app.music.pluck.ui.player.NowPlayingScreen
+import app.music.pluck.ui.search.SearchScreen
+import app.music.pluck.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
 /** The tabs along the bottom, each with its outlined and filled (selected) icon. */
 enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     Home(R.string.tab_home, Icons.Outlined.Home, Icons.Filled.Home),
+    Explore(R.string.tab_explore, Icons.Outlined.Explore, Icons.Filled.Explore),
     Library(R.string.tab_library, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
 }
 
 /**
- * The app's frame: a back stack of screens, Home at the bottom, with the mini player at the
- * bottom of each while something is queued. Now playing is drawn over the screen it was opened
- * from, which stays drawn underneath so dragging Now playing down shows it. Each screen's scroll
- * position and typed text are kept while another screen covers it, and dropped when it's closed.
- * Messages show at the bottom of whichever screen is open.
+ * The app's frame, the same as Siphon's: a back stack of screens, Home at the bottom, which slide
+ * and fade on springs as they open and close, and shrink to follow the back gesture (predictive
+ * back). Now playing rises over the screen it was opened from, which stays drawn underneath, so
+ * dragging it down (or the back gesture) shows that screen. The mini player sits at the bottom of
+ * each screen while something is queued. Each screen's scroll position and typed text are kept
+ * while another screen covers it, and dropped when it's closed. Messages show at the bottom of
+ * whichever screen is open.
  */
 @Composable
 fun PluckApp() {
@@ -97,16 +131,31 @@ fun PluckApp() {
     val open: (Screen) -> Unit = { screen -> if (stack.last() != screen) stack.add(screen) }
     val back: () -> Unit = {
         if (stack.size > 1) {
-            saved.removeState(stack.lastIndex)
+            saved.removeState(entryKey(stack.lastIndex, stack.last()))
             stack.removeAt(stack.lastIndex)
         }
     }
-    BackHandler(enabled = stack.size > 1, onBack = back)
+    // The back gesture shrinks the screen as it's dragged (Android's predictive back), then closes
+    // it; letting go early puts it back. Screens' own Back handling (closing a sheet, leaving
+    // search's suggestions) comes first.
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = stack.size > 1) { events ->
+        try {
+            events.collect { backProgress = it.progress }
+            back()
+        } finally {
+            backProgress = 0f
+        }
+    }
     // One connection to the playback service for the whole app.
     val player = rememberPlayer()
     val playerState = rememberPlayerState(player)
     val likedIds by remember { library.likedIds() }.collectAsState(initial = emptySet())
     var addingToPlaylist by remember { mutableStateOf<Track?>(null) }
+    // YouTube Music's Home and Explore pages, kept while the app runs so switching tabs or
+    // screens doesn't reload them.
+    val homeShelves = remember { ShelvesState(app.source::home, scope) }
+    val exploreShelves = remember { ShelvesState(app.source::explore, scope) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
@@ -145,30 +194,22 @@ fun PluckApp() {
     }
     val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = { open(Screen.NowPlaying) }) }
 
-    /** Draws one screen of the stack. */
-    @Composable
-    fun Show(screen: Screen) {
+    // What each kind of screen shows.
+    val screenContent: @Composable (Screen) -> Unit = { screen ->
         when (screen) {
             Screen.Home -> Home(
                 library = library,
+                homeShelves = homeShelves,
+                exploreShelves = exploreShelves,
                 onSearch = { open(Screen.Search) },
+                onSettings = { open(Screen.Settings) },
                 onOpen = open,
+                onOpenItem = openItem,
                 miniPlayer = miniPlayer,
             )
-            Screen.Search -> SearchScreen(
-                source = app.source,
-                library = library,
-                onBack = back,
-                onOpen = openItem,
-                miniPlayer = miniPlayer,
-            )
-            is Screen.Collection -> CollectionScreen(
-                url = screen.url,
-                source = app.source,
-                library = library,
-                onBack = back,
-                miniPlayer = miniPlayer,
-            )
+            Screen.Search -> SearchScreen(source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
+            Screen.Settings -> SettingsScreen(app, onBack = back)
+            is Screen.Collection -> CollectionScreen(url = screen.url, source = app.source, library = library, onBack = back, miniPlayer = miniPlayer)
             is Screen.Artist -> ArtistScreen(
                 url = screen.url,
                 source = app.source,
@@ -192,14 +233,46 @@ fun PluckApp() {
         LocalLikedIds provides likedIds,
     ) {
         Box(Modifier.fillMaxSize()) {
-            val top = stack.lastIndex
-            // The screen Now playing was opened from stays drawn underneath it.
-            if (stack[top] == Screen.NowPlaying && top > 0) {
-                CompositionLocalProvider(LocalOnTop provides false) {
-                    saved.SaveableStateProvider(top - 1) { Show(stack[top - 1]) }
+            // Now playing is drawn over the screen it was opened from, which stays underneath.
+            val overlay = stack.last() == Screen.NowPlaying && stack.size > 1
+            val baseIndex = if (overlay) stack.lastIndex - 1 else stack.lastIndex
+            AnimatedContent(
+                targetState = baseIndex to stack[baseIndex],
+                contentKey = { (index, screen) -> entryKey(index, screen) },
+                transitionSpec = { screenTransition(initialState, targetState) },
+                label = "screen",
+            ) { (index, screen) ->
+                Box(Modifier.fillMaxSize().followBack(if (index == stack.lastIndex) backProgress else 0f)) {
+                    CompositionLocalProvider(LocalOnTop provides (index == stack.lastIndex)) {
+                        saved.SaveableStateProvider(entryKey(index, screen)) { screenContent(screen) }
+                    }
                 }
             }
-            saved.SaveableStateProvider(top) { Show(stack[top]) }
+            // Now playing over it: rises from below when opened, drops away when closed, and
+            // follows the back gesture (it follows a drag down by itself).
+            var lastSize by remember { mutableIntStateOf(stack.size) }
+            val grew = stack.size > lastSize
+            SideEffect { lastSize = stack.size }
+            AnimatedContent(
+                targetState = if (overlay) stack.lastIndex to stack.last() else null,
+                contentKey = { entry -> entry?.let { (index, screen) -> entryKey(index, screen) } },
+                transitionSpec = {
+                    val slide = spring<IntOffset>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                    val fade = spring<Float>(stiffness = Spring.StiffnessMedium)
+                    when {
+                        initialState == null && grew -> (slideInVertically(slide) { it / 3 } + fadeIn(fade)) togetherWith ExitTransition.None
+                        initialState == null -> fadeIn(fade) togetherWith ExitTransition.None
+                        targetState == null && !grew -> EnterTransition.None togetherWith (slideOutVertically(slide) { it / 3 } + fadeOut(fade))
+                        else -> fadeIn(fade) togetherWith fadeOut(fade)
+                    }.using(SizeTransform(clip = false))
+                },
+                label = "nowPlaying",
+            ) { entry ->
+                val (index, screen) = entry ?: return@AnimatedContent
+                Box(Modifier.fillMaxSize().followBack(if (index == stack.lastIndex) backProgress else 0f)) {
+                    saved.SaveableStateProvider(entryKey(index, screen)) { screenContent(screen) }
+                }
+            }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
         }
         addingToPlaylist?.let { track ->
@@ -209,33 +282,62 @@ fun PluckApp() {
 }
 
 /**
- * The main screen: the search bar pinned above the current tab, the mini player and the tabs
- * along the bottom. Home shows what the user has been listening to; Library holds their liked
- * songs, playlists, history, saved albums and followed artists.
+ * The main screen, as in Siphon: the search bar pinned above the current tab (ending with the
+ * Settings gear), the mini player and the tabs along the bottom: Home, Explore and Library, which
+ * can also be swiped between. Tapping the open tab again takes it back to the top.
  */
 @Composable
-private fun Home(library: Library, onSearch: () -> Unit, onOpen: (Screen) -> Unit, miniPlayer: @Composable () -> Unit) {
+private fun Home(
+    library: Library,
+    homeShelves: ShelvesState,
+    exploreShelves: ShelvesState,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onOpen: (Screen) -> Unit,
+    onOpenItem: (MusicItem) -> Unit,
+    miniPlayer: @Composable () -> Unit,
+) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val tabs = Tab.entries
     // Back from another tab returns to Home before leaving the app.
     BackHandler(enabled = tab != Tab.Home && LocalOnTop.current) { tab = Tab.Home }
+    // The tabs sit side by side and can be swiped between. [tab] follows a swipe once it settles;
+    // a tap on the bar (or Back) slides the pager to the tab chosen.
+    val pager = rememberPagerState(initialPage = tabs.indexOf(tab)) { tabs.size }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page -> tab = tabs[page] }
+    }
+    LaunchedEffect(tab) {
+        val page = tabs.indexOf(tab)
+        if (page != pager.currentPage) pager.animateScrollToPage(page)
+    }
+    // How many times each tab has been tapped again while open (see LocalScrollToTop).
+    val reselected = remember { mutableStateMapOf<Tab, Int>() }
+    // While a swipe is under way, the bar already shows where it's heading.
+    val shownTab = if (pager.isScrollInProgress) tabs.getOrElse(pager.targetPage) { tab } else tab
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
             // Pinned above the tabs, as in Siphon, Gallery and Contacts. The strip is opaque in
             // the background colour (status bar included) so nothing shows around the pill.
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-                SearchPill(onClick = onSearch, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                SearchPill(
+                    onClick = onSearch,
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    trailing = { IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, stringResource(R.string.settings)) } },
+                )
             }
         },
         bottomBar = {
             Column {
                 miniPlayer()
                 BottomBar {
-                    Tab.entries.forEach { entry ->
+                    tabs.forEach { entry ->
                         ShortNavigationBarItem(
-                            selected = tab == entry,
-                            onClick = { tab = entry },
-                            icon = { Icon(if (tab == entry) entry.selectedIcon else entry.icon, contentDescription = null) },
+                            selected = shownTab == entry,
+                            // Tapping the open tab again takes its list back to the top.
+                            onClick = { if (entry == tab && !pager.isScrollInProgress) reselected[entry] = (reselected[entry] ?: 0) + 1 else tab = entry },
+                            icon = { Icon(if (shownTab == entry) entry.selectedIcon else entry.icon, contentDescription = null) },
                             label = { Text(stringResource(entry.label)) },
                         )
                     }
@@ -243,24 +345,64 @@ private fun Home(library: Library, onSearch: () -> Unit, onOpen: (Screen) -> Uni
             }
         },
     ) { padding ->
-        AnimatedContent(targetState = tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { shown ->
-            when (shown) {
-                Tab.Home -> HomeTab(
-                    library = library,
-                    onOpenCollection = { onOpen(Screen.Collection(it)) },
-                    onOpenArtist = { onOpen(Screen.Artist(it)) },
-                    modifier = Modifier.padding(padding),
-                )
-                Tab.Library -> LibraryTab(
-                    library = library,
-                    onOpenLiked = { onOpen(Screen.Liked) },
-                    onOpenHistory = { onOpen(Screen.History) },
-                    onOpenPlaylist = { onOpen(Screen.MyPlaylist(it)) },
-                    onOpenCollection = { onOpen(Screen.Collection(it)) },
-                    onOpenArtist = { onOpen(Screen.Artist(it)) },
-                    modifier = Modifier.padding(padding),
-                )
+        HorizontalPager(state = pager, key = { tabs[it] }, modifier = Modifier.fillMaxSize()) { page ->
+            CompositionLocalProvider(LocalScrollToTop provides (reselected[tabs[page]] ?: 0)) {
+                when (tabs[page]) {
+                    Tab.Home -> HomeTab(
+                        library = library,
+                        shelves = homeShelves,
+                        onOpen = onOpenItem,
+                        onOpenCollection = { onOpen(Screen.Collection(it)) },
+                        onOpenArtist = { onOpen(Screen.Artist(it)) },
+                        modifier = Modifier.padding(padding),
+                    )
+                    Tab.Explore -> ExploreTab(shelves = exploreShelves, onOpen = onOpenItem, modifier = Modifier.padding(padding))
+                    Tab.Library -> LibraryTab(
+                        library = library,
+                        onOpenLiked = { onOpen(Screen.Liked) },
+                        onOpenHistory = { onOpen(Screen.History) },
+                        onOpenPlaylist = { onOpen(Screen.MyPlaylist(it)) },
+                        onOpenCollection = { onOpen(Screen.Collection(it)) },
+                        onOpenArtist = { onOpen(Screen.Artist(it)) },
+                        modifier = Modifier.padding(padding),
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * How one screen gives way to the next, on springs from the theme's expressive motion, as in
+ * Siphon: opening a screen slides it in from the end and nudges the old one the other way;
+ * closing reverses it.
+ */
+private fun AnimatedContentTransitionScope<Pair<Int, Screen>>.screenTransition(
+    from: Pair<Int, Screen>,
+    to: Pair<Int, Screen>,
+): ContentTransform {
+    val slide = spring<IntOffset>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    val fade = spring<Float>(stiffness = Spring.StiffnessMedium)
+    return when {
+        to.first == from.first -> fadeIn(fade) togetherWith fadeOut(fade)
+        to.first > from.first ->
+            (slideInHorizontally(slide) { it / 4 } + fadeIn(fade)) togetherWith (slideOutHorizontally(slide) { -it / 10 } + fadeOut(fade))
+        else ->
+            (slideInHorizontally(slide) { -it / 10 } + fadeIn(fade)) togetherWith (slideOutHorizontally(slide) { it / 4 } + fadeOut(fade))
+    }.using(SizeTransform(clip = false)).apply { targetContentZIndex = to.first.toFloat() }
+}
+
+/** The key a screen's saved state is kept under: its place in the stack and what it is. */
+private fun entryKey(index: Int, screen: Screen): String = "$index|${screen.encode()}"
+
+/**
+ * Follows the back gesture while it's dragged ([progress] 0 to 1): a little smaller and to the
+ * side, with rounded corners.
+ */
+private fun Modifier.followBack(progress: Float): Modifier = graphicsLayer {
+    scaleX = 1f - 0.08f * progress
+    scaleY = 1f - 0.08f * progress
+    translationX = 24.dp.toPx() * progress
+    shape = RoundedCornerShape(32.dp * progress)
+    clip = progress > 0f
 }

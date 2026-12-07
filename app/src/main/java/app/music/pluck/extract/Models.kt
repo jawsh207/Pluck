@@ -85,6 +85,12 @@ data class Artist(
     val albums: List<CollectionSummary>,
 )
 
+/**
+ * A titled row of music from YouTube Music's Home or Explore page ("Quick picks", "New albums &
+ * singles", "Trending"…): songs, albums, playlists and artists, in YouTube Music's order.
+ */
+data class Shelf(val title: String, val items: List<MusicItem>)
+
 /** What an audio track is: the song's own sound, a dub in another language, or a described version. */
 enum class AudioKind { Original, Dubbed, Descriptive, Other }
 

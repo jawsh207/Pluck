@@ -1,0 +1,193 @@
+package app.music.pluck.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.DataSaverOn
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.Radio
+import androidx.compose.material.icons.outlined.YoutubeSearchedFor
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.music.pluck.BuildConfig
+import app.music.pluck.PluckApplication
+import app.music.pluck.R
+import app.music.pluck.ui.LocalMessenger
+import app.music.pluck.ui.components.ListRow
+import app.music.pluck.ui.components.SEGMENT_GAP
+import app.music.pluck.ui.components.SectionHeader
+import app.music.pluck.ui.components.segmentShape
+import kotlinx.coroutines.launch
+
+/** Where Pluck's source code is published. */
+private const val SOURCE_URL = "https://github.com/jawsh207/Pluck"
+
+/** Which dialog is open, if any. */
+private enum class Dialog { ClearHistory, ClearSearches, Licenses }
+
+/**
+ * The app's settings, opened from the gear in the search bar, as grouped lists like Siphon's and
+ * Gallery's: Playback (save data, radio when the queue ends), History (keep it, clear it, clear
+ * searches) and About (version, YouTube support version, source code, licences). Each change is
+ * saved at once.
+ */
+@Composable
+fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
+    val player = app.playerPrefs
+    val scope = rememberCoroutineScope()
+    val messenger = LocalMessenger.current
+    val uriHandler = LocalUriHandler.current
+    var dialog by remember { mutableStateOf<Dialog?>(null) }
+    var saveData by remember { mutableStateOf(player.saveData) }
+    var radio by remember { mutableStateOf(player.radio) }
+    var keepHistory by remember { mutableStateOf(player.keepHistory) }
+    val historyCleared = stringResource(R.string.settings_history_cleared)
+    val searchesCleared = stringResource(R.string.settings_searches_cleared)
+
+    // "Settings" starts large and shrinks into the bar as the list scrolls up, as in Siphon.
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.settings)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+                scrollBehavior = collapse,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        val row = Modifier.padding(horizontal = 16.dp)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
+        ) {
+            item(key = "playback") { SectionHeader(stringResource(R.string.settings_playback)) }
+            item(key = "save-data") {
+                ListRow(
+                    Icons.Outlined.DataSaverOn, stringResource(R.string.settings_save_data), segmentShape(0, 2), row,
+                    summary = stringResource(R.string.settings_save_data_summary),
+                    onClick = { saveData = !saveData; player.saveData = saveData },
+                    trailing = { Switch(checked = saveData, onCheckedChange = { saveData = it; player.saveData = it }) },
+                )
+            }
+            item(key = "radio") {
+                ListRow(
+                    Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(1, 2), row,
+                    summary = stringResource(R.string.settings_radio_summary),
+                    onClick = { radio = !radio; player.radio = radio },
+                    trailing = { Switch(checked = radio, onCheckedChange = { radio = it; player.radio = it }) },
+                )
+            }
+
+            item(key = "history") { SectionHeader(stringResource(R.string.settings_history)) }
+            item(key = "keep-history") {
+                ListRow(
+                    Icons.Outlined.History, stringResource(R.string.settings_keep_history), segmentShape(0, 3), row,
+                    summary = stringResource(R.string.settings_keep_history_summary),
+                    onClick = { keepHistory = !keepHistory; player.keepHistory = keepHistory },
+                    trailing = { Switch(checked = keepHistory, onCheckedChange = { keepHistory = it; player.keepHistory = it }) },
+                )
+            }
+            item(key = "clear-history") {
+                ListRow(Icons.Outlined.DeleteSweep, stringResource(R.string.history_clear), segmentShape(1, 3), row, onClick = { dialog = Dialog.ClearHistory })
+            }
+            item(key = "clear-searches") {
+                ListRow(Icons.Outlined.YoutubeSearchedFor, stringResource(R.string.settings_clear_searches), segmentShape(2, 3), row, onClick = { dialog = Dialog.ClearSearches })
+            }
+
+            item(key = "about") { SectionHeader(stringResource(R.string.settings_about)) }
+            item(key = "version") {
+                ListRow(Icons.Outlined.Info, stringResource(R.string.settings_version), segmentShape(0, 4), row, summary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            }
+            item(key = "extractor") {
+                ListRow(
+                    Icons.Outlined.ManageSearch, stringResource(R.string.settings_youtube_support), segmentShape(1, 4), row,
+                    summary = stringResource(R.string.settings_youtube_support_summary, BuildConfig.EXTRACTOR_VERSION),
+                )
+            }
+            item(key = "source") {
+                ListRow(
+                    Icons.Outlined.Code, stringResource(R.string.settings_source), segmentShape(2, 4), row,
+                    summary = SOURCE_URL.removePrefix("https://"),
+                    onClick = { runCatching { uriHandler.openUri(SOURCE_URL) } },
+                )
+            }
+            item(key = "licenses") {
+                ListRow(
+                    Icons.Outlined.Balance, stringResource(R.string.settings_licenses), segmentShape(3, 4), row,
+                    summary = stringResource(R.string.settings_licenses_summary),
+                    onClick = { dialog = Dialog.Licenses },
+                )
+            }
+        }
+    }
+
+    when (dialog) {
+        Dialog.ClearHistory -> Confirm(
+            title = stringResource(R.string.history_clear),
+            body = stringResource(R.string.history_clear_body),
+            onConfirm = { scope.launch { app.library.clearHistory(); messenger.show(historyCleared) } },
+            onDismiss = { dialog = null },
+        )
+        Dialog.ClearSearches -> Confirm(
+            title = stringResource(R.string.settings_clear_searches),
+            body = stringResource(R.string.settings_clear_searches_body),
+            onConfirm = { scope.launch { app.library.clearSearches(); messenger.show(searchesCleared) } },
+            onDismiss = { dialog = null },
+        )
+        Dialog.Licenses -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.settings_licenses)) },
+            text = { Text(stringResource(R.string.licenses_body), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.close)) } },
+        )
+        null -> {}
+    }
+}
+
+/** A dialog asking to confirm something that can't be undone. */
+@Composable
+private fun Confirm(title: String, body: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(stringResource(R.string.history_clear_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}

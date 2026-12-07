@@ -27,15 +27,20 @@ artists and past searches) is kept on the phone, in a database that goes with An
 ## Screens
 
 The app keeps a stack of screens, with Home at the bottom (`ui/Navigation.kt`, shown by
-`ui/PluckApp.kt`). Opening a screen puts it on top; Back takes it off. A covered screen keeps
-its scroll position and typed text.
+`ui/PluckApp.kt`, which is Siphon's frame). Opening a screen puts it on top, sliding in on a
+spring; Back takes it off, and the back gesture shrinks the screen as it's dragged (predictive
+back). A covered screen keeps its scroll position and typed text. The three tabs can be swiped
+between, and tapping the open tab again takes it back to the top
+(`ui/components/ScrollToTop.kt`). Settings rows are Siphon's (`ui/components/Rows.kt`).
 
 | Screen | What it's for | File |
 | --- | --- | --- |
-| Home | The search bar above the Home and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
-| Home tab | Listen again, On repeat, your albums, artists you follow | `ui/home/HomeTab.kt` |
+| Home | The search bar (with the Settings gear) above the Home, Explore and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
+| Home tab | Your Listen again, On repeat, albums and artists, then YouTube Music's Home page | `ui/home/HomeTab.kt`, `ui/home/ShelvesState.kt` |
+| Explore tab | YouTube Music's new releases, charts and trending | `ui/explore/ExploreTab.kt` |
 | Library tab | Liked songs, Recently played, playlists, saved albums, followed artists | `ui/library/LibraryTab.kt` |
 | Liked songs, Recently played | The songs, with Play and Shuffle | `ui/library/SongListScreen.kt` |
+| Settings | Save data, radio, history, and About | `ui/settings/SettingsScreen.kt`, `player/PlayerPrefs.kt` |
 | One of your playlists | Its songs, which can be moved or removed; rename or delete it | `ui/library/MyPlaylistScreen.kt` |
 | Search | Suggestions while typing, then results with filters | `ui/search/SearchScreen.kt`, `ui/search/SearchState.kt` |
 | Album or playlist | Cover, title, songs, Play and Shuffle | `ui/collection/CollectionScreen.kt` |
@@ -81,6 +86,16 @@ Artist pages are YouTube Music's own: the artist's picture and audience, their t
 row of their albums and singles. Albums opened from there are YouTube Music album pages too. In
 the rare case YouTube Music lists no songs for an artist, Pluck searches for the artist's name
 and keeps only the songs credited to them (`extract/ArtistMatch.kt`).
+
+### Home and Explore
+
+Home and Explore show YouTube Music's own pages of that name, as rows ("shelves") of songs,
+albums, playlists and artists, so there's plenty there before anything has been played. They're
+loaded the first time each tab is shown and kept while the app runs; pulling a tab down loads it
+again. On Home, the user's own rows (Listen again, On repeat, their albums, artists they follow)
+come first once there's something in them. Tapping a song plays it with radio after it; albums,
+playlists and artists open their page. YouTube Music's own playlists ("RDCLAK…") are read from
+YouTube Music like albums are.
 
 ## Your library
 
@@ -158,7 +173,9 @@ extractor couldn't read.
 | --- | --- | --- |
 | Test builds | Every push builds a "Pluck Dev" APK | `.github/workflows/build.yml` |
 | Live tests | Checks the real YouTube Music still works | `app/src/test/java/app/music/pluck/extract/LiveYouTubeMusicTest.kt`, `.github/workflows/live-tests.yml`, `scripts/ci/live-tests.sh` |
-| Extractor updates | Renovate opens one for each extractor release; it merges and releases once the live tests pass | `renovate.json`, `.github/workflows/auto-release.yml` |
+| Extractor updates | Every three hours, adopts and releases a new extractor release once the live tests pass, or opens an issue | `.github/workflows/extractor-update.yml`, `.github/workflows/auto-release.yml` |
+| Other libraries | Dependabot opens updates weekly; minor and patch ones merge once the build and emulator walk-through pass | `.github/dependabot.yml`, `.github/workflows/dependabot-merge.yml` |
+| Emulator walk-through | Every tab, Settings, a search and a song playing, on the shrunk APK, before any release | `scripts/ci/smoke-test.sh` |
 | Nightly check | Tests the latest release; ships a hotfix from the extractor's development branch if one works, or opens an issue | `.github/workflows/youtube-check.yml`, `scripts/ci/extractor-at.sh`, `scripts/ci/warm-jitpack.sh` |
 | Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |
 | Code descriptions | Fails the build if code lacks a plain-words description | `scripts/check-docs.py` |

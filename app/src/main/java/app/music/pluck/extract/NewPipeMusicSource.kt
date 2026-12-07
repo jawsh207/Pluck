@@ -50,11 +50,20 @@ class NewPipeMusicSource private constructor(
 
     override suspend fun suggestions(query: String) = call { music.suggestions(query) }
 
+    override suspend fun home() = call { music.home() }
+
+    override suspend fun explore() = call { music.explore() }
+
     override suspend fun collection(url: String) = call {
         // YouTube Music's album pages ("MPREb_…", as artist pages link them) come from YouTube
         // Music itself; albums and playlists found by search are playlist addresses NewPipe reads.
         val albumId = browseIdOf(url)?.takeIf { it.startsWith("MPREb_") }
         if (albumId != null) return@call music.album(albumId, url)
+        // YouTube Music's own playlists ("RDCLAK…", from Home and Explore) are read from YouTube
+        // Music too; NewPipe reads other playlists, a part at a time.
+        val listId = runCatching { java.net.URI(url).query }.getOrNull()?.split('&')
+            ?.firstOrNull { it.startsWith("list=") }?.removePrefix("list=")
+        if (listId != null && listId.startsWith("RD")) return@call music.playlist(listId, url)
         val info = PlaylistInfo.getInfo(youtube, url)
         val artwork = info.thumbnails.pick(ARTWORK_WIDTH)
         val album = isAlbumUrl(url)
@@ -109,14 +118,14 @@ class NewPipeMusicSource private constructor(
                 .distinctBy { it.id }
     }
 
-    override suspend fun audio(videoId: String) = call {
+    override suspend fun audio(videoId: String, saveData: Boolean) = call {
         val info = StreamInfo.getInfo(youtube, videoUrlOf(videoId))
         // Only files fetched as plain files; YouTube's segmented ("OTF") ones need a manifest
         // built for them, which the player doesn't do.
         val options = info.audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .map { it.toOption(info.duration) }
-        val chosen = chooseAudio(options) ?: throw SourceException.Unavailable("This song has no audio YouTube will play", null)
+        val chosen = chooseAudio(options, saveData) ?: throw SourceException.Unavailable("This song has no audio YouTube will play", null)
         PlayableAudio(chosen.url, chosen.mimeType, chosen.dashManifest)
     }
 

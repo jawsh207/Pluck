@@ -116,6 +116,55 @@ class MusicJsonTest {
         assertEquals(212L, songs[0].durationSeconds)
     }
 
+    @Test fun homeShelves() {
+        fun card(title: String, endpoint: String) = """{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"$title"}]},
+            "subtitle":{"runs":[{"text":"Album"},{"text":" • "},$artistRun]},
+            "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/c=w226-h226","width":226}]}}},
+            "navigationEndpoint":$endpoint}}"""
+        fun browse(id: String, type: String) = """{"browseEndpoint":{"browseId":"$id","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"$type"}}}}"""
+        val page = json(
+            """{"contents":{"sectionListRenderer":{"contents":[
+              {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Quick picks"}]}}},
+                "contents":[${songRow("q1", "One More Time", artistRun)}]}},
+              {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"New releases"}]}}},
+                "contents":[
+                  ${card("Homework", browse("MPREb_hw", "MUSIC_PAGE_TYPE_ALBUM"))},
+                  ${card("Daft Hits", browse("VLRDCLAK5uy_hits", "MUSIC_PAGE_TYPE_PLAYLIST"))},
+                  ${card("Thomas Bangalter", browse("UCtb", "MUSIC_PAGE_TYPE_ARTIST"))},
+                  ${card("Around the World", """{"watchEndpoint":{"videoId":"w1"}}""")},
+                  ${card("Chill", browse("FEmusic_moods", "MUSIC_PAGE_TYPE_UNKNOWN"))}]}},
+              {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Moods"}]}}},"contents":[]}}
+            ],"continuations":[{"nextContinuationData":{"continuation":"abc="}}]}}}""",
+        )
+        val shelves = page.shelves()
+        assertEquals(listOf("Quick picks", "New releases"), shelves.map { it.title })
+        assertEquals("q1", (shelves[0].items[0] as Track).id)
+        val items = shelves[1].items
+        assertEquals(4, items.size)
+        assertEquals(CollectionKind.Album, (items[0] as CollectionSummary).kind)
+        assertEquals("Daft Punk", (items[0] as CollectionSummary).artist)
+        assertEquals("https://music.youtube.com/playlist?list=RDCLAK5uy_hits", items[1].url)
+        assertEquals(CollectionKind.Playlist, (items[1] as CollectionSummary).kind)
+        assertEquals("Thomas Bangalter", (items[2] as ArtistSummary).name)
+        assertEquals("w1", (items[3] as Track).id)
+        assertEquals("Daft Punk", (items[3] as Track).artist)
+        assertEquals("abc=", page.nextShelvesToken())
+    }
+
+    @Test fun playlistPageKeepsEachSongsOwnArtist() {
+        val page = json(
+            """{"header":{"musicEditablePlaylistDetailHeaderRenderer":{"header":{"musicResponsiveHeaderRenderer":{
+                "title":{"runs":[{"text":"Daft Hits"}]},
+                "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/p=w544-h544","width":544}]}}}}}}},
+              "contents":{"musicPlaylistShelfRenderer":{"contents":[
+                ${songRow("p1", "Get Lucky", artistRun)},
+                ${songRow("p2", "Lose Yourself to Dance", """{"text":"Someone Else","navigationEndpoint":{"browseEndpoint":{"browseId":"UCelse"}}}""")}]}}}""",
+        )
+        val playlist = page.albumPage("https://music.youtube.com/playlist?list=RDCLAK5uy_hits", album = false)
+        assertEquals("Daft Hits", playlist.title)
+        assertEquals(listOf("Daft Punk", "Someone Else"), playlist.tracks.items.map { it.artist })
+    }
+
     @Test fun suggestions() {
         val answer = json(
             """{"contents":[{"searchSuggestionsSectionRenderer":{"contents":[

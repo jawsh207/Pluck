@@ -32,7 +32,9 @@ out of it.
 
 Early. Done so far:
 
-- The app's frame and theme, with the search bar above the Home and Library tabs.
+- The app's frame and theme, the same as Siphon's: the search bar (with Settings at its end)
+  above the Home, Explore and Library tabs, which can be swiped between, and tapped again to go
+  back to the top; screens that slide on springs, and predictive back.
 - **Search:** YouTube Music's suggestions while you type, then results for songs, music
   videos, albums, artists and playlists, with more loading as you scroll.
 - **Album and playlist pages:** cover, title, artist and songs, with Play and Shuffle.
@@ -46,8 +48,12 @@ Early. Done so far:
   any song's menu), your own playlists (add songs from their menu; rename, reorder, delete),
   recently played, albums and playlists you save, and artists you follow. Past searches show
   under the search field.
-- **Home** is built from your listening: Listen again, On repeat, your albums and the artists
-  you follow.
+- **Home** shows YouTube Music's own Home page (quick picks, charts, new releases), so it's full
+  from the first launch, with your own Listen again, On repeat, albums and artists above it once
+  you've played something.
+- **Explore:** YouTube Music's new albums and singles, charts and trending songs and videos.
+- **Settings:** save data (smaller audio), keep playing with radio, keep or clear the history
+  and past searches, and the version, YouTube support version, source code and licences.
 - **Now playing** can be dragged down to close it, as Siphon's video page can.
 - **Radio:** a song played on its own is followed by YouTube Music's radio for it, and whenever
   the queue's last song starts, more radio is added after it, so music keeps going (unless
@@ -83,25 +89,31 @@ refuse to build without the release key.
 ## Keeping up with YouTube
 
 YouTube changes its pages often, and NewPipe Extractor releases a fix each time. Pluck picks
-these up by itself, the same way Siphon does. The nightly check also covers Pluck's own YouTube
-Music client; if YouTube Music changes in a way that breaks it, the check opens an issue, since
-that fix is made in Pluck itself:
+these up by itself, exactly as Siphon does (the same workflows):
 
-- **Updates:** Renovate (install the Renovate GitHub app on this repository) checks for new
-  extractor releases every hour. Each one is built, unit-tested and run against the real
-  YouTube Music; if everything passes, Renovate merges it and a release goes out. If it fails,
-  the pull request stays open with a comment pointing at what changed.
+- **Updates:** every three hours a GitHub Actions job (`extractor-update.yml`) looks for a new
+  extractor release. Each one is built, unit-tested and run against the real YouTube Music; if
+  everything passes, it's written into the build and a release goes out. If it fails, an issue
+  points at what changed, and it's tried again on the next run.
 - **Nightly check:** every night the latest release is run against YouTube Music. If it's broken
   and the extractor's development branch already has a fix that passes, Pluck ships that commit
-  as a hotfix release. If nothing passes, it opens a "YouTube support is broken" issue.
-- **Other libraries:** Renovate updates them weekly and merges minor and patch updates that
-  pass; they ship with the next release. Major updates wait for a person.
+  as a hotfix release. If nothing passes, it opens a "YouTube support is broken" issue. The check
+  covers Pluck's own YouTube Music client too; a change there that breaks it opens the same issue,
+  since that fix is made in Pluck itself.
+- **Other libraries:** GitHub's Dependabot (`.github/dependabot.yml`) opens updates on Monday
+  mornings; minor and patch updates merge themselves once the build passes
+  (`dependabot-merge.yml`) and ship with the next release. Major updates wait for a person.
 
-Releases only happen when the live tests pass and the release APK opens on an emulator without
-crashing. YouTube won't give audio to GitHub's servers, so on those the tests check everything
-except playback; to check playback as well, run them on a computer at home (CONTRIBUTING.md,
-"Where the live tests run"). Earlier releases stay on the Releases page. CONTRIBUTING.md has
-the details.
+No outside service or app is needed: it's all GitHub Actions and Dependabot, which are built
+into GitHub.
+
+Releases only happen when the live YouTube Music tests pass and the release APK, shrunk by R8,
+gets through a walk-through on an emulator (every tab, Settings, a search and a song playing,
+`scripts/ci/smoke-test.sh`) without crashing. The same check runs for a shrunk test build: Build
+APK → Run workflow with "Shrunk test build" ticked. YouTube won't give songs' audio to GitHub's
+servers, so on those the tests check everything except playback; to check playback as well, run
+them on a computer at home (CONTRIBUTING.md, "Where the live tests run"). Earlier releases stay
+on the Releases page. CONTRIBUTING.md has the details.
 
 ## Permissions
 

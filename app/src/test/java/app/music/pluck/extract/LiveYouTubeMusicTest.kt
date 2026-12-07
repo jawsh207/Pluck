@@ -52,6 +52,17 @@ class LiveYouTubeMusicTest {
         assertTrue("second page of search is empty", more.items.isNotEmpty())
     }
 
+    @Test fun homeAndExplorePages() = runBlocking {
+        val home = source.home()
+        assertTrue("Home has no shelves", home.isNotEmpty())
+        assertTrue("Home's shelves are empty", home.all { it.items.isNotEmpty() })
+        val explore = source.explore()
+        assertTrue("Explore has no shelves", explore.isNotEmpty())
+        // A playlist from either page opens, YouTube Music's own ones included.
+        val playlist = (home + explore).flatMap { it.items }.filterIsInstance<CollectionSummary>().firstOrNull { it.kind == CollectionKind.Playlist }
+        if (playlist != null) assertTrue("a Home or Explore playlist has no songs", source.collection(playlist.url).tracks.items.isNotEmpty())
+    }
+
     @Test fun suggestions() = runBlocking {
         assertTrue("no suggestions", source.suggestions("daft p").isNotEmpty())
     }

@@ -18,8 +18,13 @@ val extractorCommit: String? = (findProperty("extractorCommit") as String?)?.tri
 
 android {
     namespace = "app.music.pluck"
-    // Material 3 Expressive (1.5) needs compileSdk 37 and AGP 9.1+.
-    compileSdk = 37
+    // Material 3 Expressive (1.5) needs compileSdk 37 and AGP 9.1+; Compose 1.13 needs Android
+    // 37's first minor update (37.1) to compile against. The same as Siphon.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "app.music.pluck"
@@ -32,7 +37,7 @@ android {
             // CI's launch check runs on an x86_64 emulator.
             if (project.hasProperty("emulatorAbi")) abiFilters += "x86_64"
         }
-        // Kept with the build, so a bug report says exactly which extractor it ran.
+        // Shown in Settings → About, so a bug report says exactly which extractor it ran.
         buildConfigField("String", "EXTRACTOR_VERSION", "\"${extractorCommit ?: libs.versions.newpipeExtractor.get()}\"")
     }
 

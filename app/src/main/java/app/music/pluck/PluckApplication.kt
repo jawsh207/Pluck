@@ -5,6 +5,7 @@ import app.music.pluck.data.Library
 import app.music.pluck.data.PluckDatabase
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NewPipeMusicSource
+import app.music.pluck.player.PlayerPrefs
 import java.util.Locale
 import okhttp3.OkHttpClient
 
@@ -19,6 +20,9 @@ class PluckApplication : Application() {
 
     /** YouTube Music, read through NewPipe Extractor in the phone's language and country. */
     val source: MusicSource by lazy { NewPipeMusicSource.start(httpClient, Locale.getDefault()) }
+
+    /** The player's choices from Settings. */
+    val playerPrefs: PlayerPrefs by lazy { PlayerPrefs(this) }
 
     /** The user's library (liked songs, playlists, history and more), kept in pluck.db. */
     val library: Library by lazy { Library(PluckDatabase.open(this)) }

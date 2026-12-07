@@ -36,6 +36,12 @@ class AudioChoiceTest {
         assertEquals("plain", chosen?.url)
     }
 
+    @Test fun savingDataPicksTheSmallestOpus() {
+        val options = listOf(option("aac-low", 48_000), option("opus-low", 50_000, codec = "opus"), option("opus-high", 160_000, codec = "opus"))
+        assertEquals("opus-low", chooseAudio(options, saveData = true)?.url)
+        assertEquals("opus-high", chooseAudio(options)?.url)
+    }
+
     @Test fun nothingToChoose() {
         assertNull(chooseAudio(emptyList()))
     }

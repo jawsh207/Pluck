@@ -37,6 +37,28 @@ internal class YouTubeMusicApi(private val client: OkHttpClient, private val loc
     /** An album's page by its "MPREb_…" [id], kept under [url]. */
     fun album(id: String, url: String): Collection = post("browse") { put("browseId", id) }.albumPage(url)
 
+    /**
+     * YouTube Music's Home page for someone without an account: its first shelves and up to two
+     * more parts, as the web player loads them while scrolling.
+     */
+    fun home(): List<Shelf> {
+        var page = post("browse") { put("browseId", "FEmusic_home") }
+        val shelves = page.shelves().toMutableList()
+        repeat(2) {
+            val token = page.nextShelvesToken()?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: return shelves.distinctBy { it.title }
+            page = post("browse", "&ctoken=$token&continuation=$token&type=next") {}
+            shelves += page.shelves()
+        }
+        return shelves.distinctBy { it.title }
+    }
+
+    /** YouTube Music's Explore page: new releases, charts, trending songs and videos. */
+    fun explore(): List<Shelf> = post("browse") { put("browseId", "FEmusic_explore") }.shelves()
+
+    /** A YouTube Music playlist page (such as its own curated "RDCLAK…" lists) by its [listId]. */
+    fun playlist(listId: String, url: String): Collection =
+        post("browse") { put("browseId", "VL$listId") }.albumPage(url, album = false)
+
     /** YouTube Music's radio for the song [videoId]: what its "up next" fills with. */
     fun radio(videoId: String): List<Track> = post("next") {
         put("videoId", videoId)
@@ -46,11 +68,11 @@ internal class YouTubeMusicApi(private val client: OkHttpClient, private val loc
     }.radioSongs(videoId)
 
     /**
-     * Sends a request to the InnerTube [endpoint] with the web player's context and the fields
-     * [body] adds, and returns the answer. YouTube asking for a captcha, or refusing too many
+     * Sends a request to the InnerTube [endpoint] (with any [query] added to its address) with the
+     * web player's context and the fields [body] adds, and returns the answer. YouTube asking for a captcha, or refusing too many
      * requests, is [SourceException.Blocked]; any other refusal [SourceException.Broken].
      */
-    private fun post(endpoint: String, body: JsonObjectBuilder.() -> Unit): JsonElement {
+    private fun post(endpoint: String, query: String = "", body: JsonObjectBuilder.() -> Unit): JsonElement {
         val version = YoutubeParsingHelper.getYoutubeMusicClientVersion()
         val payload = buildJsonObject {
             putJsonObject("context") {
@@ -67,7 +89,7 @@ internal class YouTubeMusicApi(private val client: OkHttpClient, private val loc
             body()
         }
         val request = Request.Builder()
-            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false$query")
             .post(payload.toString().toRequestBody(JSON))
             .header("User-Agent", HttpDownloader.USER_AGENT)
             .header("Cookie", YoutubeParsingHelper.generateConsentCookie())

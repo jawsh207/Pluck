@@ -9,13 +9,16 @@ import androidx.compose.runtime.toMutableStateList
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/** The app's screens. Home holds the bottom tabs; the others cover them. */
+/** The app's screens. Home holds the three bottom tabs; the others cover them. */
 sealed interface Screen {
     /** The tabs with the search bar above them. */
     data object Home : Screen
 
     /** Searching YouTube Music. */
     data object Search : Screen
+
+    /** The app's settings. */
+    data object Settings : Screen
 
     /** An album or playlist, by its YouTube address. */
     data class Collection(val url: String) : Screen
@@ -46,6 +49,7 @@ val LocalOnTop = staticCompositionLocalOf { true }
 fun Screen.encode(): String = when (this) {
     Screen.Home -> "home"
     Screen.Search -> "search"
+    Screen.Settings -> "settings"
     Screen.NowPlaying -> "playing"
     Screen.Liked -> "liked"
     Screen.History -> "history"
@@ -61,6 +65,7 @@ fun decodeScreen(text: String): Screen? {
     return when (parts[0]) {
         "home" -> Screen.Home
         "search" -> Screen.Search
+        "settings" -> Screen.Settings
         "playing" -> Screen.NowPlaying
         "liked" -> Screen.Liked
         "history" -> Screen.History

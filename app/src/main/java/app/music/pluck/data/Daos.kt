@@ -200,4 +200,8 @@ interface SearchDao {
     /** Forgets one search. */
     @Query("DELETE FROM searches WHERE `query` = :query")
     suspend fun delete(query: String)
+
+    /** Forgets every search. */
+    @Query("DELETE FROM searches")
+    suspend fun clear()
 }

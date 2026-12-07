@@ -9,6 +9,7 @@ class NavigationTest {
         val screens = listOf(
             Screen.Home,
             Screen.Search,
+            Screen.Settings,
             Screen.NowPlaying,
             Screen.Collection("https://music.youtube.com/playlist?list=OLAK5uy_x|y"),
             Screen.Artist("https://www.youtube.com/channel/UCabc"),

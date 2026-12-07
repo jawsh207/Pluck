@@ -227,18 +227,27 @@ internal fun JsonElement.artistPage(url: String): Artist {
     )
 }
 
-/** An album's page (browse answer for its "MPREb_…" id) as a [Collection], all its songs in one part. */
-internal fun JsonElement.albumPage(url: String): Collection {
+/**
+ * An album's page (browse answer for its "MPREb_…" id), or with [album] false a playlist's ("VL…"),
+ * as a [Collection] with the songs the page lists, in one part.
+ */
+internal fun JsonElement.albumPage(url: String, album: Boolean = true): Collection {
     val header = findFirst("musicResponsiveHeaderRenderer") ?: findFirst("musicDetailHeaderRenderer")
-        ?: throw SourceException.Broken(IllegalStateException("Album page has no header"))
-    val title = header["title"].text() ?: throw SourceException.Broken(IllegalStateException("Album page has no title"))
+        ?: findFirst("musicEditablePlaylistDetailHeaderRenderer")
+        ?: throw SourceException.Broken(IllegalStateException("Album or playlist page has no header"))
+    val title = header["title"].text() ?: header.findFirst("title")?.text()
+        ?: throw SourceException.Broken(IllegalStateException("Album or playlist page has no title"))
     // The newer header names the artist on its own line; the older one among "Album • Artist • 2013".
     val strapline = header.at("straplineTextOne", "runs").arr()
     val (credited, creditedUrl) = artistsIn(strapline ?: header.at("subtitle", "runs").arr())
     val artist = credited ?: header["straplineTextOne"].text()
-    val artwork = header["thumbnail"].artwork()
-    val tracks = findFirst("musicShelfRenderer")?.get("contents").arr().orEmpty()
-        .mapNotNull { it.at("musicResponsiveListItemRenderer").obj()?.songRow(artist, creditedUrl, artwork) }
+    val artwork = (header["thumbnail"] ?: header).artwork()
+    // An album's songs share its artist and cover; a playlist's songs each have their own.
+    val shelf = findFirst("musicPlaylistShelfRenderer") ?: findFirst("musicShelfRenderer")
+    val tracks = shelf?.get("contents").arr().orEmpty().mapNotNull {
+        val row = it.at("musicResponsiveListItemRenderer").obj() ?: return@mapNotNull null
+        if (album) row.songRow(artist, creditedUrl, artwork) else row.songRow()
+    }
     return Collection(
         url = url,
         title = title,
@@ -248,6 +257,61 @@ internal fun JsonElement.albumPage(url: String): Collection {
         tracks = Results(tracks, null),
     )
 }
+
+/**
+ * A card (musicTwoRowItemRenderer) from YouTube Music's Home or Explore page as whatever it
+ * leads to: a song or video, an album, a playlist or an artist. Null for anything else (moods,
+ * podcasts…).
+ */
+internal fun JsonObject.cardItem(): MusicItem? {
+    val endpoint = this["navigationEndpoint"]
+    val title = this["title"].text() ?: return null
+    val artwork = this["thumbnailRenderer"].artwork()
+    val (credited, creditedUrl) = artistsIn(this["subtitle"].at("runs").arr())
+    endpoint.at("watchEndpoint", "videoId").str()?.let { id ->
+        return Track(
+            url = "https://music.youtube.com/watch?v=$id",
+            id = id,
+            title = title,
+            artist = credited ?: this["subtitle"].text()?.substringAfterLast(" • ").orEmpty(),
+            artistUrl = creditedUrl,
+            artworkUrl = artwork,
+            durationSeconds = -1,
+        )
+    }
+    val id = endpoint.browseId() ?: return null
+    return when {
+        endpoint.pageType() == "MUSIC_PAGE_TYPE_ALBUM" || id.startsWith("MPREb_") ->
+            CollectionSummary(browseUrlOf(id), title, credited, artwork, CollectionKind.Album, -1)
+        endpoint.pageType() == "MUSIC_PAGE_TYPE_PLAYLIST" || id.startsWith("VL") ->
+            CollectionSummary(playlistUrlOf(id.removePrefix("VL")), title, credited, artwork, CollectionKind.Playlist, -1)
+        endpoint.pageType() == "MUSIC_PAGE_TYPE_ARTIST" || id.startsWith("UC") ->
+            ArtistSummary(channelUrlOf(id), title, this["thumbnailRenderer"].artwork(PICTURE_WIDTH), -1)
+        else -> null
+    }
+}
+
+/** YouTube Music's address for the playlist with [listId]. */
+fun playlistUrlOf(listId: String): String = "https://music.youtube.com/playlist?list=$listId"
+
+/**
+ * The shelves on a Home or Explore page: each titled row of cards or songs, with what it holds.
+ * Shelves left empty (all moods, say) are dropped.
+ */
+internal fun JsonElement.shelves(): List<Shelf> =
+    (findAll("musicCarouselShelfRenderer") + findAll("musicImmersiveCarouselShelfRenderer")).mapNotNull { shelf ->
+        val title = shelf["header"]?.findFirst("title")?.text() ?: return@mapNotNull null
+        val items = shelf["contents"].arr().orEmpty().mapNotNull { entry ->
+            entry.at("musicTwoRowItemRenderer").obj()?.cardItem()
+                ?: entry.at("musicResponsiveListItemRenderer").obj()?.songRow()
+        }.distinctBy { it.url }
+        items.takeIf { it.isNotEmpty() }?.let { Shelf(title, it) }
+    }
+
+/** Where a Home page carries on (its next shelves), or null at the end. */
+internal fun JsonElement.nextShelvesToken(): String? =
+    findFirst("nextContinuationData")?.get("continuation").str()
+        ?: findFirst("continuationCommand")?.get("token").str()
 
 /** The songs in a radio or "up next" answer, without the one it started from. */
 internal fun JsonElement.radioSongs(seed: String): List<Track> =
