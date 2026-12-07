@@ -87,6 +87,12 @@ import app.music.pluck.ui.components.BottomBar
 import app.music.pluck.ui.components.LocalLikedIds
 import app.music.pluck.ui.components.LocalScrollToTop
 import app.music.pluck.ui.components.LocalTrackActions
+import app.music.pluck.ui.components.LocalDownloads
+import app.music.pluck.ui.components.LocalShowVideos
+import app.music.pluck.ui.components.LocalMiniPlayerSpot
+import app.music.pluck.ui.components.MiniPlayerSpot
+import app.music.pluck.ui.library.DownloadsScreen
+import app.music.pluck.ui.settings.EqualizerScreen
 import app.music.pluck.ui.components.MiniPlayer
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
@@ -121,7 +127,8 @@ enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIco
  */
 @Composable
 fun PluckApp() {
-    val app = LocalContext.current.applicationContext as PluckApplication
+    val context = LocalContext.current
+    val app = context.applicationContext as PluckApplication
     val library = app.library
     val stack = rememberBackStack()
     val saved = rememberSaveableStateHolder()
@@ -182,8 +189,15 @@ fun PluckApp() {
             override fun addToPlaylist(track: Track) {
                 addingToPlaylist = track
             }
+            override fun download(tracks: List<Track>) {
+                app.downloads.enqueue(tracks)
+                messenger.show(context.resources.getQuantityString(R.plurals.downloading_songs, tracks.size, tracks.size))
+            }
+            override fun removeDownload(videoId: String) = app.downloads.remove(videoId)
         }
     }
+    val downloaded by app.downloads.all.collectAsState()
+    val miniPlayerSpot = remember { MiniPlayerSpot() }
     val openItem: (MusicItem) -> Unit = { item ->
         when (item) {
             // A song on its own plays with radio after it, as on YouTube Music.
@@ -198,6 +212,7 @@ fun PluckApp() {
     val screenContent: @Composable (Screen) -> Unit = { screen ->
         when (screen) {
             Screen.Home -> Home(
+                app = app,
                 library = library,
                 homeShelves = homeShelves,
                 exploreShelves = exploreShelves,
@@ -208,7 +223,9 @@ fun PluckApp() {
                 miniPlayer = miniPlayer,
             )
             Screen.Search -> SearchScreen(source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
-            Screen.Settings -> SettingsScreen(app, onBack = back)
+            Screen.Settings -> SettingsScreen(app, onBack = back, onEqualizer = { open(Screen.Equalizer) })
+            Screen.Equalizer -> EqualizerScreen(app, onBack = back)
+            Screen.Downloads -> DownloadsScreen(app.downloads, onBack = back, miniPlayer = miniPlayer)
             is Screen.Collection -> CollectionScreen(url = screen.url, source = app.source, library = library, onBack = back, miniPlayer = miniPlayer)
             is Screen.Artist -> ArtistScreen(
                 url = screen.url,
@@ -231,6 +248,9 @@ fun PluckApp() {
         LocalPlayerState provides playerState,
         LocalTrackActions provides actions,
         LocalLikedIds provides likedIds,
+        LocalDownloads provides downloaded,
+        LocalShowVideos provides app.showVideos.value,
+        LocalMiniPlayerSpot provides miniPlayerSpot,
     ) {
         Box(Modifier.fillMaxSize()) {
             // Now playing is drawn over the screen it was opened from, which stays underneath.
@@ -288,6 +308,7 @@ fun PluckApp() {
  */
 @Composable
 private fun Home(
+    app: PluckApplication,
     library: Library,
     homeShelves: ShelvesState,
     exploreShelves: ShelvesState,
@@ -359,8 +380,11 @@ private fun Home(
                     Tab.Explore -> ExploreTab(shelves = exploreShelves, onOpen = onOpenItem, modifier = Modifier.padding(padding))
                     Tab.Library -> LibraryTab(
                         library = library,
+                        source = app.source,
+                        downloads = app.downloads,
                         onOpenLiked = { onOpen(Screen.Liked) },
                         onOpenHistory = { onOpen(Screen.History) },
+                        onOpenDownloads = { onOpen(Screen.Downloads) },
                         onOpenPlaylist = { onOpen(Screen.MyPlaylist(it)) },
                         onOpenCollection = { onOpen(Screen.Collection(it)) },
                         onOpenArtist = { onOpen(Screen.Artist(it)) },

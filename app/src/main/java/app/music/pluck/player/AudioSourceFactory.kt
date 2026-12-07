@@ -14,7 +14,8 @@ import app.music.pluck.extract.PlayableAudio
 import java.util.concurrent.ExecutorService
 
 /**
- * Turns each queued song (see [mediaItemFor]) into what ExoPlayer loads: a [ResolvingAudioSource]
+ * Turns each queued song (see [mediaItemFor]) into what ExoPlayer loads (a downloaded song from
+ * its file, through [localDataSourceFactory]; others through [dataSourceFactory], the song cache): a [ResolvingAudioSource]
  * that looks up the song's audio file with [resolve] when the player gets to it, then plays it
  * through its DASH manifest, so it's fetched in small ranges the way YouTube's servers require,
  * or as a plain file when there's no manifest. The real source keeps the song's title and
@@ -22,11 +23,16 @@ import java.util.concurrent.ExecutorService
  */
 class AudioSourceFactory(
     dataSourceFactory: DataSource.Factory,
+    localDataSourceFactory: DataSource.Factory,
     private val executor: ExecutorService,
     private val resolve: (videoId: String) -> PlayableAudio,
 ) : MediaSource.Factory {
-    private val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
-    private val dash = DashMediaSource.Factory(dataSourceFactory)
+    // Waits and tries again when YouTube says "too many requests" (YouTubeRetryPolicy).
+    private val retry = YouTubeRetryPolicy()
+    private val progressive = ProgressiveMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(retry)
+    private val dash = DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(retry)
+    // Downloaded songs play from their file, past the song cache (they're kept already).
+    private val local = ProgressiveMediaSource.Factory(localDataSourceFactory)
 
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory = apply {
         progressive.setDrmSessionManagerProvider(provider)
@@ -46,6 +52,7 @@ class AudioSourceFactory(
     /** The source that plays [audio] for [item]: DASH when there's a manifest, a plain file otherwise. */
     private fun sourceFor(item: MediaItem, audio: PlayableAudio): MediaSource {
         val withUri = item.buildUpon().setUri(audio.url).build()
+        if (audio.url.startsWith("file:")) return local.createMediaSource(withUri)
         val manifest = audio.dashManifest?.let { text ->
             runCatching { DashManifestParser().parse(Uri.parse(audio.url), text.byteInputStream()) }.getOrNull()
         }

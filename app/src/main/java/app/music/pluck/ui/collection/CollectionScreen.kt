@@ -33,11 +33,14 @@ import app.music.pluck.R
 import app.music.pluck.data.Library
 import app.music.pluck.extract.CollectionKind
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LibraryAddCheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.music.pluck.extract.Collection
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NextPage
@@ -62,7 +65,8 @@ import kotlinx.coroutines.launch
  * An album or playlist's page: the cover, title, artist and number of songs, Play and Shuffle,
  * then the songs (numbered on albums). Tapping a song plays the list from it. Long playlists
  * load more as they're scrolled. Play and Shuffle use the songs loaded so far. The top bar's
- * bookmark saves it to (or takes it out of) the library.
+ * bookmark saves it to (or takes it out of) the library, and its download button downloads the
+ * songs loaded so far. The title shrinks into the bar as the page scrolls, as in Siphon.
  */
 @Composable
 fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
@@ -71,14 +75,20 @@ fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack:
     val player = LocalPlayerState.current
     val actions = LocalTrackActions.current
     val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val collection = state.collection
     val album = isAlbumUrl(url)
     val isSaved by remember(url) { library.isSaved(url) }.collectAsState(initial = false)
 
     Scaffold(
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
         topBar = {
-            PageTopBar(if (scrolled) collection?.title else null, onBack) {
+            PageTopBar(collection?.title, onBack, collapse) {
+                if (state.tracks.isNotEmpty()) {
+                    IconButton(onClick = { actions.download(state.tracks) }) {
+                        Icon(Icons.Rounded.Download, stringResource(R.string.download_all))
+                    }
+                }
                 collection?.let { shown ->
                     IconButton(onClick = {
                         scope.launch { library.setSaved(shown, if (album) CollectionKind.Album else CollectionKind.Playlist, !isSaved) }
@@ -107,7 +117,6 @@ fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack:
                     item(key = "header") {
                         PageHeader(
                             artwork = { Artwork(collection.artworkUrl, 220.dp, shape = RoundedCornerShape(24.dp)) },
-                            title = collection.title,
                             subtitle = listOfNotNull(
                                 stringResource(if (album) R.string.album else R.string.playlist),
                                 collection.artist,

@@ -4,6 +4,7 @@ import app.music.pluck.extract.Collection
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.extract.Track
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -92,6 +93,28 @@ class Library(private val db: PluckDatabase) {
         ),
     )
 
+    /** Adds [tracks] to the end of a playlist, in order, all at once. */
+    suspend fun addAllToPlaylist(id: Long, tracks: List<Track>) {
+        val at = now()
+        val first = playlists.nextPosition(id)
+        playlists.insertSongs(
+            tracks.mapIndexed { i, track ->
+                PlaylistSong(
+                    playlistId = id,
+                    position = first + i,
+                    videoId = track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    artistUrl = track.artistUrl,
+                    artworkUrl = track.artworkUrl,
+                    durationSeconds = track.durationSeconds,
+                    addedAt = at,
+                )
+            },
+        )
+        playlists.touch(id, at)
+    }
+
     /** Takes every copy of a song out of a playlist. */
     suspend fun removeFromPlaylist(id: Long, videoId: String) {
         playlists.removeFrom(id, videoId)
@@ -133,6 +156,32 @@ class Library(private val db: PluckDatabase) {
     /** Follows or unfollows an artist. */
     suspend fun setFollowed(url: String, name: String, pictureUrl: String?, follow: Boolean) {
         if (follow) saved.upsert(FollowedArtist(url, name, pictureUrl, now())) else saved.deleteArtist(url)
+    }
+
+    // Library files
+
+    /** Everything worth keeping in a library file (Settings → Export library). */
+    suspend fun snapshot(): LibrarySnapshot = LibrarySnapshot(
+        liked = likedSongs().first(),
+        playlists = playlists().first().map { summary -> SavedPlaylist(summary.name, playlistSongs(summary.id).first().map { it.toTrack() }) },
+        collections = savedCollections().first(),
+        artists = followedArtists().first(),
+    )
+
+    /**
+     * Adds a library file's contents to the library: its liked songs, saved albums and followed
+     * artists join the ones here, and each of its playlists becomes a new playlist. Nothing here
+     * is removed. Returns how many playlists were added.
+     */
+    suspend fun restore(snapshot: LibrarySnapshot): Int {
+        // Oldest first, so the newest ends up on top.
+        snapshot.liked.asReversed().forEach { setLiked(it, true) }
+        snapshot.collections.forEach { saved.upsert(it) }
+        snapshot.artists.forEach { saved.upsert(it) }
+        snapshot.playlists.forEach { playlist ->
+            addAllToPlaylist(createPlaylist(playlist.name), playlist.tracks)
+        }
+        return snapshot.playlists.size
     }
 
     // Searches

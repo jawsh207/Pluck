@@ -41,12 +41,16 @@ class NewPipeMusicSource private constructor(
 
     override suspend fun search(query: String, filter: SearchFilter) = call {
         val info = SearchInfo.getInfo(youtube, searchQuery(query, filter))
-        Results(info.relatedItems.mapNotNull { it.toMusicItem(filter == SearchFilter.Albums) }, info.nextPage.toNext())
+        markVideos(Results(info.relatedItems.mapNotNull { it.toMusicItem(filter == SearchFilter.Albums) }, info.nextPage.toNext()), filter)
     }
 
     override suspend fun moreSearch(query: String, filter: SearchFilter, page: NextPage) = call {
-        SearchInfo.getMoreItems(youtube, searchQuery(query, filter), page.page).toResults(filter == SearchFilter.Albums)
+        markVideos(SearchInfo.getMoreItems(youtube, searchQuery(query, filter), page.page).toResults(filter == SearchFilter.Albums), filter)
     }
+
+    /** Results of the Videos filter are all music videos; marks them so (Settings can hide them). */
+    private fun markVideos(results: Results<MusicItem>, filter: SearchFilter): Results<MusicItem> =
+        if (filter != SearchFilter.Videos) results else results.copy(items = results.items.map { if (it is Track) it.copy(isVideo = true) else it })
 
     override suspend fun suggestions(query: String) = call { music.suggestions(query) }
 
@@ -59,11 +63,18 @@ class NewPipeMusicSource private constructor(
         // Music itself; albums and playlists found by search are playlist addresses NewPipe reads.
         val albumId = browseIdOf(url)?.takeIf { it.startsWith("MPREb_") }
         if (albumId != null) return@call music.album(albumId, url)
-        // YouTube Music's own playlists ("RDCLAK…", from Home and Explore) are read from YouTube
-        // Music too; NewPipe reads other playlists, a part at a time.
+        // Playlists (YouTube Music's own, artists' "all songs", and albums kept as playlists) are
+        // read from YouTube Music too, a part at a time; NewPipe is the fallback if that fails.
         val listId = runCatching { java.net.URI(url).query }.getOrNull()?.split('&')
             ?.firstOrNull { it.startsWith("list=") }?.removePrefix("list=")
-        if (listId != null && listId.startsWith("RD")) return@call music.playlist(listId, url)
+        if (listId != null) {
+            try {
+                return@call music.playlist(listId, url, album = isAlbumUrl(url))
+            } catch (e: SourceException.Broken) {
+                // YouTube Music couldn't be read; NewPipe may still manage.
+                if (listId.startsWith("RD")) throw e
+            }
+        }
         val info = PlaylistInfo.getInfo(youtube, url)
         val artwork = info.thumbnails.pick(ARTWORK_WIDTH)
         val album = isAlbumUrl(url)
@@ -80,7 +91,10 @@ class NewPipeMusicSource private constructor(
     }
 
     override suspend fun moreTracks(collectionUrl: String, page: NextPage) = call {
-        PlaylistInfo.getMoreItems(youtube, collectionUrl, page.page).toTracks()
+        when (val at = page.value) {
+            is MusicToken -> music.playlistPart(at.token)
+            else -> PlaylistInfo.getMoreItems(youtube, collectionUrl, page.page).toTracks()
+        }
     }
 
     override suspend fun artist(url: String) = call {
@@ -126,7 +140,9 @@ class NewPipeMusicSource private constructor(
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .map { it.toOption(info.duration) }
         val chosen = chooseAudio(options, saveData) ?: throw SourceException.Unavailable("This song has no audio YouTube will play", null)
-        PlayableAudio(chosen.url, chosen.mimeType, chosen.dashManifest)
+        // How loud the song is, for evening out the volume; playing doesn't wait on it failing.
+        val loudness = runCatching { music.loudness(videoId) }.getOrNull()
+        PlayableAudio(chosen.url, chosen.mimeType, chosen.dashManifest, loudness)
     }
 
     /** The extractor's query for [query] with YouTube Music's own filter for [filter]. */

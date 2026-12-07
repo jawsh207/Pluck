@@ -19,6 +19,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +35,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.DownloadState
+import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
+import kotlinx.coroutines.flow.map
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import app.music.pluck.extract.Track
 import app.music.pluck.player.LocalPlayerState
 import app.music.pluck.ui.components.EmptyState
@@ -53,6 +59,23 @@ fun LikedScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable ()
         emptyIcon = Icons.Rounded.Favorite,
         emptyTitle = stringResource(R.string.liked_empty_title),
         emptyBody = stringResource(R.string.liked_empty_body),
+        onBack = onBack,
+        miniPlayer = miniPlayer,
+    )
+}
+
+/**
+ * Downloads: the songs kept on the phone for offline listening, with Play and Shuffle. Each
+ * song's menu can remove its download. Songs still downloading show up as they finish.
+ */
+@Composable
+fun DownloadsScreen(downloads: Downloads, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
+    SongListScreen(
+        title = stringResource(R.string.downloads),
+        songs = remember { downloads.all.map { all -> all.values.filter { it.state == DownloadState.Done }.map { it.track } } },
+        emptyIcon = Icons.Rounded.DownloadForOffline,
+        emptyTitle = stringResource(R.string.downloads_empty_title),
+        emptyBody = stringResource(R.string.downloads_empty_body),
         onBack = onBack,
         miniPlayer = miniPlayer,
     )
@@ -123,8 +146,11 @@ private fun SongListScreen(
     val list by songs.collectAsState(initial = null)
     val player = LocalPlayerState.current
     val trackActions = LocalTrackActions.current
+    // The title shrinks into the bar as the list scrolls, as in Siphon.
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        topBar = { PageTopBar(title, onBack, actions) },
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
+        topBar = { PageTopBar(title, onBack, collapse, actions) },
         bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
     ) { padding ->
         val tracks = list ?: return@Scaffold

@@ -35,6 +35,12 @@ sealed interface Screen {
     /** Recently played songs. */
     data object History : Screen
 
+    /** Songs downloaded for offline listening. */
+    data object Downloads : Screen
+
+    /** The equalizer. */
+    data object Equalizer : Screen
+
     /** One of the user's own playlists, by its id in the library. */
     data class MyPlaylist(val id: Long) : Screen
 }
@@ -53,6 +59,8 @@ fun Screen.encode(): String = when (this) {
     Screen.NowPlaying -> "playing"
     Screen.Liked -> "liked"
     Screen.History -> "history"
+    Screen.Downloads -> "downloads"
+    Screen.Equalizer -> "equalizer"
     is Screen.MyPlaylist -> "myplaylist|$id"
     // Encoded, so an address can't contain the "|" that separates the parts.
     is Screen.Collection -> "collection|" + URLEncoder.encode(url, "UTF-8")
@@ -69,6 +77,8 @@ fun decodeScreen(text: String): Screen? {
         "playing" -> Screen.NowPlaying
         "liked" -> Screen.Liked
         "history" -> Screen.History
+        "downloads" -> Screen.Downloads
+        "equalizer" -> Screen.Equalizer
         "myplaylist" -> parts.getOrNull(1)?.toLongOrNull()?.let { Screen.MyPlaylist(it) }
         "collection" -> parts.getOrNull(1)?.let { Screen.Collection(URLDecoder.decode(it, "UTF-8")) }
         "artist" -> parts.getOrNull(1)?.let { Screen.Artist(URLDecoder.decode(it, "UTF-8")) }

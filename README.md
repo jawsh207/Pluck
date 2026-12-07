@@ -37,17 +37,35 @@ Early. Done so far:
   back to the top; screens that slide on springs, and predictive back.
 - **Search:** YouTube Music's suggestions while you type, then results for songs, music
   videos, albums, artists and playlists, with more loading as you scroll.
-- **Album and playlist pages:** cover, title, artist and songs, with Play and Shuffle.
-- **Artist pages:** YouTube Music's artist page: picture, audience, top songs and a row of their
-  albums and singles, with Play and Shuffle.
+- **Album and playlist pages:** cover, title, artist and every song (long playlists keep loading
+  as you scroll), with Play, Shuffle and Download all, under a big title that shrinks as you
+  scroll, as in Siphon.
+- **Artist pages:** YouTube Music's artist page: picture, audience, top songs (with Show all for
+  every song of theirs) and a row of their albums and singles, with Play and Shuffle.
 - **Playback:** background play with notification, lock-screen and headphone controls; a mini
   player at the bottom of every screen; a full now-playing screen with seek bar, shuffle,
-  repeat and the queue (jump to a song or remove it).
+  repeat and the queue (jump to a song, drag it to a new place, or remove it). Dragging Now
+  playing down shrinks it back into the mini player.
+- **Synced lyrics** from LRCLIB, following the song as it plays (plain lyrics when there are no
+  timings).
+- **Sleep timer:** after some minutes, or at the end of the song.
+- **Even sound:** volume levelling from YouTube's own loudness figure for each song, and an
+  equalizer with the phone's presets or your own levels.
+- **Less data:** songs heard recently are kept (up to 512 MB), so replays start at once and use
+  no data.
+- **Downloads** for offline listening: any song, album or playlist, fetched in the background
+  when there's a connection, with their own list in Library.
+- **Home-screen widget** with what's playing, previous, play/pause and next.
+- **Android Auto:** Liked songs, Recently played, Downloads and your playlists to browse and
+  play in the car.
+- **Sturdier playback,** as in Siphon: when YouTube says "too many requests", Pluck waits and
+  tries again; a song stuck loading is looked up again and carries on from the same spot.
 - **Queue:** play next, add to queue, start radio and go to artist from any song's menu.
 - **Library,** kept on the phone: liked songs (the heart on the now-playing screen, or Like in
   any song's menu), your own playlists (add songs from their menu; rename, reorder, delete),
   recently played, albums and playlists you save, and artists you follow. Past searches show
-  under the search field.
+  under the search field. Import a YouTube or YouTube Music playlist by pasting its link, and
+  export the whole library to a file (and import it again on another phone) from Settings.
 - **Home** shows YouTube Music's own Home page (quick picks, charts, new releases), so it's full
   from the first launch, with your own Listen again, On repeat, albums and artists above it once
   you've played something.
@@ -55,18 +73,16 @@ Early. Done so far:
 - **Fast starts:** Home and Explore are kept on the phone and show at once on launch (a fresh
   copy loads behind them when they're stale), recent albums, artists and searches are kept in
   memory, and the launch window matches the app's colours instead of flashing black.
-- **Settings:** save data (smaller audio), keep playing with radio, keep or clear the history
-  and past searches, and the version, YouTube support version, source code and licences.
+- **Settings:** save data (smaller audio), keep playing with radio, even out volume, show or
+  hide music videos, the equalizer, clear the song cache, export and import the library, keep
+  or clear the history and past searches, and the version, YouTube support version, source code
+  and licences.
 - **Now playing** can be dragged down to close it, as Siphon's video page can.
 - **Radio:** a song played on its own is followed by YouTube Music's radio for it, and whenever
   the queue's last song starts, more radio is added after it, so music keeps going (unless
   repeat is on).
 - Builds, releases and keeping up with YouTube's changes, all in GitHub Actions (below).
 
-Next: caching songs for instant replays, synced lyrics and volume levelling.
-
-Android Auto may come in a future update. The playback service is already the kind Android Auto
-connects to, so it can be added without changing how playback works.
 
 ## How playback works
 
@@ -124,6 +140,8 @@ on the Releases page. CONTRIBUTING.md has the details.
 - **Foreground service and wake lock:** to keep playing with the screen off or the app in the
   background. The playback notification is a media notification, which Android shows without
   asking for the notification permission.
+- **Modify audio settings:** for the equalizer and volume levelling, which change only Pluck's
+  own sound.
 
 ## License
 

@@ -22,7 +22,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,28 +35,36 @@ import androidx.compose.ui.unit.dp
 import app.music.pluck.R
 
 /**
- * The top bar of album, playlist and artist pages: a back arrow, the [title] (shown once the page
- * has scrolled, for most pages) and any [actions] at the end.
+ * The top bar of album, playlist, artist and library pages, as on Siphon's playlist pages: a large
+ * [title] that shrinks into the bar as the page scrolls up ([collapse], whose nested scroll the
+ * page's Scaffold takes), a back arrow, and any [actions] at the end. The bar stays in the
+ * background colour, so the list scrolls behind it without a tint change.
  */
 @Composable
-fun PageTopBar(title: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
-    TopAppBar(
-        title = { if (title != null) Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+fun PageTopBar(title: String?, onBack: () -> Unit, collapse: TopAppBarScrollBehavior, actions: @Composable RowScope.() -> Unit = {}) {
+    LargeFlexibleTopAppBar(
+        title = { Text(title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
         },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        scrollBehavior = collapse,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+            scrolledContainerColor = MaterialTheme.colorScheme.background,
+        ),
     )
 }
 
-/** A page's header: [artwork] centred, then the [title] and the [subtitle] lines under it. */
+/**
+ * A page's header: [artwork] centred, then the [subtitle] line under it (the page's title is in
+ * its top bar).
+ */
 @Composable
-fun PageHeader(artwork: @Composable () -> Unit, title: String, subtitle: String?, modifier: Modifier = Modifier) {
+fun PageHeader(artwork: @Composable () -> Unit, subtitle: String?, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         artwork()
-        Spacer(Modifier.height(20.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
         if (!subtitle.isNullOrBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(

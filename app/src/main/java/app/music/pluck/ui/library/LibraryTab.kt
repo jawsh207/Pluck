@@ -40,7 +40,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.DownloadState
+import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
+import app.music.pluck.extract.MusicSource
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Link
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.ui.components.Artwork
 import app.music.pluck.ui.components.SectionHeader
@@ -48,15 +53,19 @@ import app.music.pluck.ui.components.rememberTopListState
 import kotlinx.coroutines.launch
 
 /**
- * The Library tab: Liked songs and Recently played at the top, then the user's own playlists
- * (with New playlist), saved albums and playlists, and followed artists. Everything here is kept
+ * The Library tab: Liked songs, Recently played and Downloads at the top, then the user's own
+ * playlists (with New playlist, and Import for bringing in a YouTube playlist by its link), saved
+ * albums and playlists, and followed artists. Everything here is kept
  * on the phone. Tap the tab again to go back to the top.
  */
 @Composable
 fun LibraryTab(
     library: Library,
+    source: MusicSource,
+    downloads: Downloads,
     onOpenLiked: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -68,6 +77,10 @@ fun LibraryTab(
     val collections by remember { library.savedCollections() }.collectAsState(initial = emptyList())
     val artists by remember { library.followedArtists() }.collectAsState(initial = emptyList())
     var naming by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    val downloaded by downloads.all.collectAsState()
+    val doneCount = downloaded.values.count { it.state == DownloadState.Done }
+    val pending = downloaded.values.count { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }
 
     LazyColumn(modifier.fillMaxSize(), state = rememberTopListState(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item(key = "liked") {
@@ -81,10 +94,26 @@ fun LibraryTab(
         item(key = "history") {
             ShortcutRow(Icons.Rounded.History, stringResource(R.string.recently_played), null, onOpenHistory)
         }
+        item(key = "downloads") {
+            ShortcutRow(
+                Icons.Rounded.DownloadForOffline,
+                stringResource(R.string.downloads),
+                listOfNotNull(
+                    pluralStringResource(R.plurals.song_count, doneCount, doneCount.toString()),
+                    if (pending > 0) stringResource(R.string.downloading_count, pending) else null,
+                ).joinToString(" · "),
+                onOpenDownloads,
+            )
+        }
 
         item(key = "playlists") {
             Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader(stringResource(R.string.playlists), Modifier.weight(1f))
+                TextButton(onClick = { importing = true }, modifier = Modifier.padding(top = 12.dp)) {
+                    Icon(Icons.Rounded.Link, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.import_action))
+                }
                 TextButton(onClick = { naming = true }, modifier = Modifier.padding(top = 12.dp)) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -135,6 +164,9 @@ fun LibraryTab(
         }
     }
 
+    if (importing) {
+        ImportPlaylistDialog(source, library, onImported = onOpenPlaylist, onDismiss = { importing = false })
+    }
     if (naming) {
         NameDialog(
             title = stringResource(R.string.playlist_new),

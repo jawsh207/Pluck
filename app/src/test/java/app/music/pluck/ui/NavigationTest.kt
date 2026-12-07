@@ -15,6 +15,8 @@ class NavigationTest {
             Screen.Artist("https://www.youtube.com/channel/UCabc"),
             Screen.Liked,
             Screen.History,
+            Screen.Downloads,
+            Screen.Equalizer,
             Screen.MyPlaylist(42),
         )
         screens.forEach { assertEquals(it, decodeScreen(it.encode())) }

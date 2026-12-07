@@ -113,6 +113,14 @@ fun parseClock(text: String?): Long {
 /** The browse id a navigation endpoint leads to, such as an artist's "UC…" or an album's "MPREb_…". */
 private fun JsonElement?.browseId(): String? = at("browseEndpoint", "browseId").str()
 
+/**
+ * Whether a watch endpoint plays a music video or someone's upload rather than the song's own
+ * audio track ("ATV"), by YouTube Music's label for it. Unlabelled counts as a song.
+ */
+private fun JsonElement?.isVideoEndpoint(): Boolean =
+    at("watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig", "musicVideoType").str()
+        ?.let { it == "MUSIC_VIDEO_TYPE_OMV" || it == "MUSIC_VIDEO_TYPE_UGC" } ?: false
+
 /** The page type a navigation endpoint leads to, such as "MUSIC_PAGE_TYPE_ALBUM". */
 private fun JsonElement?.pageType(): String? =
     at("browseEndpoint", "browseEndpointContextSupportedConfigs", "browseEndpointContextMusicConfig", "pageType").str()
@@ -164,6 +172,8 @@ internal fun JsonObject.songRow(artist: String? = null, artistUrl: String? = nul
         artistUrl = creditedUrl ?: artistUrl,
         artworkUrl = this["thumbnail"].artwork() ?: artwork,
         durationSeconds = clock,
+        isVideo = titleRun.at("navigationEndpoint").isVideoEndpoint() ||
+            findFirst("playNavigationEndpoint").isVideoEndpoint(),
     )
 }
 
@@ -199,6 +209,7 @@ internal fun JsonObject.queueSong(): Track? {
         artistUrl = creditedUrl,
         artworkUrl = this["thumbnail"].artwork(),
         durationSeconds = parseClock(this["lengthText"].text()),
+        isVideo = this["navigationEndpoint"].isVideoEndpoint(),
     )
 }
 
@@ -209,9 +220,13 @@ internal fun JsonElement.artistPage(url: String): Artist {
     val name = header["title"].text() ?: throw SourceException.Broken(IllegalStateException("Artist page has no name"))
     val picture = (header["foregroundThumbnail"] ?: header["thumbnail"]).artwork(PICTURE_WIDTH)
     val banner = header["thumbnail"].artwork(BANNER_WIDTH)
-    val songs = findFirst("musicShelfRenderer")?.get("contents").arr().orEmpty()
+    val songShelf = findFirst("musicShelfRenderer")
+    val songs = songShelf?.get("contents").arr().orEmpty()
         .mapNotNull { it.at("musicResponsiveListItemRenderer").obj()?.songRow(artist = name, artistUrl = url) }
         .distinctBy { it.id }
+    // The shelf's "Show all" (its title or the button under it) leads to a playlist of all their songs.
+    val allSongs = (songShelf?.at("bottomEndpoint") ?: songShelf?.at("title", "runs", 0, "navigationEndpoint"))
+        ?.at("browseEndpoint", "browseId").str()?.takeIf { it.startsWith("VL") }
     val albums = findAll("musicCarouselShelfRenderer")
         .flatMap { shelf -> shelf["contents"].arr().orEmpty().mapNotNull { it.at("musicTwoRowItemRenderer").obj()?.albumCard(name) } }
         .distinctBy { it.url }
@@ -224,12 +239,14 @@ internal fun JsonElement.artistPage(url: String): Artist {
         audience = header["monthlyListenerCount"].text(),
         songs = songs,
         albums = albums,
+        allSongsUrl = allSongs?.let { playlistUrlOf(it.removePrefix("VL")) },
     )
 }
 
 /**
  * An album's page (browse answer for its "MPREb_…" id), or with [album] false a playlist's ("VL…"),
- * as a [Collection] with the songs the page lists, in one part.
+ * as a [Collection] with the songs the page lists. A long playlist comes in parts: the next one
+ * is asked for with the token in [Results.next] ([playlistPart]).
  */
 internal fun JsonElement.albumPage(url: String, album: Boolean = true): Collection {
     val header = findFirst("musicResponsiveHeaderRenderer") ?: findFirst("musicDetailHeaderRenderer")
@@ -248,15 +265,31 @@ internal fun JsonElement.albumPage(url: String, album: Boolean = true): Collecti
         val row = it.at("musicResponsiveListItemRenderer").obj() ?: return@mapNotNull null
         if (album) row.songRow(artist, creditedUrl, artwork) else row.songRow()
     }
+    // A playlist's song count, when the header says ("123 songs • 7 hours").
+    val count = header.at("secondSubtitle").text()?.let { Regex("^([\\d,.]+)").find(it)?.groupValues?.get(1) }
+        ?.filter(Char::isDigit)?.toLongOrNull()
     return Collection(
         url = url,
         title = title,
         artist = artist,
         artworkUrl = artwork,
-        trackCount = tracks.size.toLong(),
-        tracks = Results(tracks, null),
+        trackCount = count ?: tracks.size.toLong(),
+        tracks = Results(tracks, shelf?.nextShelvesToken()?.let { NextPage(MusicToken(it)) }),
     )
 }
+
+/** Where a part of a YouTube Music list carries on: its continuation token. */
+internal data class MusicToken(val token: String)
+
+/** A later part of a playlist (an answer to its continuation): its songs, and where it carries on. */
+internal fun JsonElement.playlistPart(): Results<Track> = Results(
+    findAll("musicResponsiveListItemRenderer").mapNotNull { it.songRow() },
+    nextShelvesToken()?.let { NextPage(MusicToken(it)) },
+)
+
+/** How much louder than YouTube's reference level a song is, from its player answer. */
+internal fun JsonElement.loudnessDb(): Float? =
+    (at("playerConfig", "audioConfig", "loudnessDb") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull()
 
 /**
  * A card (musicTwoRowItemRenderer) from YouTube Music's Home or Explore page as whatever it
@@ -277,6 +310,7 @@ internal fun JsonObject.cardItem(): MusicItem? {
             artistUrl = creditedUrl,
             artworkUrl = artwork,
             durationSeconds = -1,
+            isVideo = endpoint.isVideoEndpoint(),
         )
     }
     val id = endpoint.browseId() ?: return null
@@ -288,6 +322,23 @@ internal fun JsonObject.cardItem(): MusicItem? {
         endpoint.pageType() == "MUSIC_PAGE_TYPE_ARTIST" || id.startsWith("UC") ->
             ArtistSummary(channelUrlOf(id), title, this["thumbnailRenderer"].artwork(PICTURE_WIDTH), -1)
         else -> null
+    }
+}
+
+/**
+ * The album or playlist a pasted link points at, as the address the app opens it by: any YouTube
+ * or YouTube Music link with a "list=" (a playlist, or a song played from one), or a YouTube Music
+ * album's page. Null if it's neither.
+ */
+fun collectionUrlFromLink(link: String): String? {
+    val text = link.trim()
+    val uri = runCatching { java.net.URI(text) }.getOrNull() ?: return null
+    val host = uri.host.orEmpty().lowercase()
+    if (!host.endsWith("youtube.com") && host != "youtu.be") return null
+    uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("list=") }?.removePrefix("list=")?.takeIf { it.isNotBlank() }
+        ?.let { return playlistUrlOf(it) }
+    return browseIdOf(text)?.takeIf { it.startsWith("MPREb_") || it.startsWith("VL") }?.let {
+        if (it.startsWith("VL")) playlistUrlOf(it.removePrefix("VL")) else browseUrlOf(it)
     }
 }
 

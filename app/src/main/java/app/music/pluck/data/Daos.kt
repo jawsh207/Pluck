@@ -119,6 +119,10 @@ interface PlaylistDao {
     @Insert
     suspend fun insertSong(song: PlaylistSong): Long
 
+    /** Inserts playlist rows as given. */
+    @Insert
+    suspend fun insertSongs(songs: List<PlaylistSong>)
+
     /** Marks a playlist as changed, so it moves to the top of the list. */
     @Query("UPDATE playlists SET updatedAt = :at WHERE id = :id")
     suspend fun touch(id: Long, at: Long)

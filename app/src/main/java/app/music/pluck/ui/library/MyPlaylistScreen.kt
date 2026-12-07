@@ -13,6 +13,9 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
@@ -55,8 +58,9 @@ import kotlinx.coroutines.launch
 /**
  * One of the user's own playlists: its cover (the first song's artwork), name and size, Play and
  * Shuffle, then its songs in order. Each song's menu also moves it to the top, up, down or to the
- * bottom, or takes it out. The top bar's menu renames or deletes the playlist (deleting asks first,
- * and closes the page). As in Siphon.
+ * bottom, or takes it out. The top bar downloads its songs, and its menu renames or deletes the
+ * playlist (deleting asks first, and closes the page). The name shrinks into the bar as the page
+ * scrolls. As in Siphon.
  */
 @Composable
 fun MyPlaylistScreen(id: Long, library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
@@ -73,11 +77,15 @@ fun MyPlaylistScreen(id: Long, library: Library, onBack: () -> Unit, miniPlayer:
     LaunchedEffect(deleted) { if (deleted) onBack() }
     val name = playlist?.name.orEmpty()
     val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
         topBar = {
-            PageTopBar(if (scrolled) name else null, onBack) {
+            PageTopBar(name, onBack, collapse) {
+                if (tracks.isNotEmpty()) {
+                    IconButton(onClick = { actions.download(tracks) }) { Icon(Icons.Rounded.Download, stringResource(R.string.download_all)) }
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -99,7 +107,6 @@ fun MyPlaylistScreen(id: Long, library: Library, onBack: () -> Unit, miniPlayer:
             item(key = "header") {
                 PageHeader(
                     artwork = { Artwork(tracks.firstOrNull()?.artworkUrl, 220.dp, shape = RoundedCornerShape(24.dp)) },
-                    title = name,
                     subtitle = pluralStringResource(R.plurals.song_count, tracks.size, tracks.size.toString()),
                     modifier = Modifier.padding(top = 8.dp),
                 )

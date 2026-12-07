@@ -118,6 +118,16 @@ going online first.
   and Follow on an artist's.
 - **Past searches:** shown under the search field (all of them when it's empty), each with a
   cross to forget it.
+- **Importing a playlist** (`ui/library/ImportPlaylistDialog.kt`): Import on the Library tab
+  takes a YouTube or YouTube Music link (`collectionUrlFromLink` in `extract/MusicJson.kt` finds
+  the playlist or album in it), reads every song a part at a time, and makes one of your own
+  playlists of them.
+- **Library files** (`data/LibraryFiles.kt`): Export library in Settings writes liked songs,
+  your playlists, saved albums and playlists and followed artists to a JSON file you pick;
+  Import library adds one back (nothing already here is removed). History isn't included.
+- **Downloads** (`data/Downloads.kt`): a song's best audio file fetched for offline listening
+  into the app's own files, in pieces like streaming, by a WorkManager job that waits for a
+  connection and picks up where it stopped. The index of downloads is a JSON file beside them.
 
 Raising the database's version needs a migration that keeps everyone's library; the layout of
 each version is kept in `app/schemas`.
@@ -126,8 +136,10 @@ each version is kept in `app/schemas`.
 
 Playback runs in `player/PlaybackService.kt`, a media session service: it keeps playing with the
 screen off or the app in the background, with controls in the notification, on the lock screen
-and on headphones and watches. It's the kind of service Android Auto connects to, so Auto can be
-added later. The screens talk to it through a connection (`player/PlayerConnection.kt`) and
+and on headphones and watches. Android Auto connects to it too: it offers a tree of Liked songs,
+Recently played, Downloads and your playlists to browse, and playing one queues the whole list.
+The home-screen widget (`player/PlayerWidget.kt`) shows what's playing and sends previous,
+play/pause and next to it. The screens talk to it through a connection (`player/PlayerConnection.kt`) and
 follow it through `player/PlayerState.kt`, which also has the queue actions (play a list, play
 next, add to queue, shuffle, repeat).
 
@@ -137,6 +149,28 @@ ends (`player/ResolvingAudioSource.kt`), because YouTube's addresses stop workin
 hours. The best file of the song's own sound is chosen (`extract/AudioChoice.kt`) and fetched in
 small pieces, the way YouTube's servers require (`player/AudioSourceFactory.kt`,
 `extract/StreamRequests.kt`).
+
+A downloaded song plays from its file without asking YouTube. Otherwise the audio goes through
+a 512 MB cache of recently heard songs (`songCache` in `PluckApplication.kt`, keyed by song and
+format, not by YouTube's changing addresses), so replays start at once and use no data. The last
+address found for each song is also kept (`data/AudioMemory.kt`), so a cached song can play with
+no connection.
+
+When YouTube answers "too many requests", the request is retried after a wait
+(`player/YouTubeRetryPolicy.kt`, from Siphon). If a song stays loading for 15 seconds, its
+address is looked up again and it carries on from the same spot.
+
+Each song's loudness, from YouTube's player answer, evens out the volume: loud songs are turned
+down and quiet ones up a little (`player/AudioEffects.kt`, which also runs the equalizer). The
+sleep timer (`player/SleepTimer.kt`) pauses after some minutes or at the end of the song.
+
+Lyrics come from LRCLIB (`extract/Lyrics.kt`), a free, open collection with timings; the lyrics
+view (`ui/player/LyricsView.kt`) follows the song's position. Queue songs can be dragged to a new
+place (`ui/player/QueueList.kt`). Dragging Now playing down shrinks it towards the mini player's
+artwork, and letting go there closes it.
+
+Music videos are marked as such when YouTube says so, and Settings can hide them from search,
+shelves and radio.
 
 The service also keeps the queue going:
 
@@ -195,7 +229,10 @@ extractor couldn't read.
 
 | File | What it's for |
 | --- | --- |
-| `PluckApplication.kt` | Makes the HTTP client, the YouTube Music source and the library once, for the whole app |
+| `PluckApplication.kt` | Makes the HTTP client, the YouTube Music source, the library, the song cache, downloads, the sound effects and the sleep timer once, for the whole app |
+| `ui/settings/EqualizerScreen.kt` | The equalizer's presets and band sliders |
+| `res/layout/widget_player.xml`, `res/xml/widget_player_info.xml` | The home-screen widget's layout and size |
+| `res/xml/automotive_app_desc.xml` | Tells Android Auto Pluck is a music app |
 | `MainActivity.kt` | The window everything is drawn in |
 | `res/values/strings.xml` | Every piece of text the app shows |
 | `res/drawable/ic_launcher_foreground.xml` | The launcher icon: a guitar pick with a note cut out |

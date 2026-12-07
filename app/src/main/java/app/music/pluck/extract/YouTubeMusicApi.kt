@@ -55,9 +55,21 @@ internal class YouTubeMusicApi(private val client: OkHttpClient, private val loc
     /** YouTube Music's Explore page: new releases, charts, trending songs and videos. */
     fun explore(): List<Shelf> = post("browse") { put("browseId", "FEmusic_explore") }.shelves()
 
-    /** A YouTube Music playlist page (such as its own curated "RDCLAK…" lists) by its [listId]. */
-    fun playlist(listId: String, url: String): Collection =
-        post("browse") { put("browseId", "VL$listId") }.albumPage(url, album = false)
+    /**
+     * A YouTube Music playlist page by its [listId], with its first part of songs. Albums kept as
+     * playlists ([album], "OLAK5uy_…") show their cover and artist on every song.
+     */
+    fun playlist(listId: String, url: String, album: Boolean = false): Collection =
+        post("browse") { put("browseId", "VL$listId") }.albumPage(url, album)
+
+    /** The part of a playlist that [token] (from the part before) points at. */
+    fun playlistPart(token: String): Results<Track> {
+        val encoded = java.net.URLEncoder.encode(token, "UTF-8")
+        return post("browse", "&ctoken=$encoded&continuation=$encoded&type=next") {}.playlistPart()
+    }
+
+    /** How loud the song [videoId] is compared with YouTube's reference level, if YouTube Music says. */
+    fun loudness(videoId: String): Float? = post("player") { put("videoId", videoId) }.loudnessDb()
 
     /** YouTube Music's radio for the song [videoId]: what its "up next" fills with. */
     fun radio(videoId: String): List<Track> = post("next") {

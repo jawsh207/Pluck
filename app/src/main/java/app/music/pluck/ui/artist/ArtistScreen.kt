@@ -33,6 +33,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.extract.CollectionKind
+import app.music.pluck.ui.components.LocalShowVideos
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.music.pluck.data.Library
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -57,7 +65,8 @@ import app.music.pluck.ui.components.TrackRow
 /**
  * An artist's page: their picture, name and subscribers, Play and Shuffle for their songs, then
  * the songs and a row of their albums. Tapping a song plays the artist's songs from it; tapping
- * an album opens it. Follow (in the top bar) adds the artist to the library.
+ * an album opens it; Show all opens the list of all their songs. Follow (in the top bar) adds the
+ * artist to the library. The name shrinks into the bar as the page scrolls, as in Siphon.
  */
 @Composable
 fun ArtistScreen(
@@ -82,14 +91,15 @@ fun ArtistScreen(
     val player = LocalPlayerState.current
     val actions = LocalTrackActions.current
     val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val collapse = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val shown = artist
     val scope = rememberCoroutineScope()
     val following by remember(url) { library.isFollowed(url) }.collectAsState(initial = false)
 
     Scaffold(
+        modifier = Modifier.nestedScroll(collapse.nestedScrollConnection),
         topBar = {
-            PageTopBar(if (scrolled) shown?.name else null, onBack) {
+            PageTopBar(shown?.name, onBack, collapse) {
                 shown?.let { page ->
                     if (following) {
                         OutlinedButton(
@@ -108,6 +118,7 @@ fun ArtistScreen(
         bottomBar = { Box(Modifier.navigationBarsPadding()) { miniPlayer() } },
     ) { padding ->
         val failure = error
+        val showVideos = LocalShowVideos.current
         when {
             shown == null && failure != null -> ErrorState(failure, { attempt++ }, Modifier.padding(padding))
             shown == null -> Loading(Modifier.padding(padding))
@@ -115,7 +126,6 @@ fun ArtistScreen(
                 item(key = "header") {
                     PageHeader(
                         artwork = { Artwork(shown.pictureUrl, 160.dp, shape = CircleShape, person = true) },
-                        title = shown.name,
                         subtitle = shown.audience ?: shown.subscribers?.let { stringResource(R.string.subscribers_short, it) },
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -125,10 +135,22 @@ fun ArtistScreen(
                         enabled = shown.songs.isNotEmpty(),
                     )
                 }
-                if (shown.songs.isNotEmpty()) {
-                    item(key = "songs") { SectionHeader(stringResource(R.string.songs)) }
-                    itemsIndexed(shown.songs, key = { index, track -> "song:$index:${track.id}" }) { index, track ->
-                        TrackRow(track, onClick = { actions.play(shown.songs, index) })
+                // Music videos are left out when Settings hides them.
+                val songs = if (showVideos) shown.songs else shown.songs.filterNot { it.isVideo }
+                if (songs.isNotEmpty()) {
+                    item(key = "songs") {
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SectionHeader(stringResource(R.string.songs), Modifier.weight(1f))
+                            // All their songs, as YouTube Music's own list.
+                            shown.allSongsUrl?.let { all ->
+                                TextButton(onClick = { onOpenCollection(CollectionSummary(all, shown.name, shown.name, null, CollectionKind.Playlist, -1)) }, modifier = Modifier.padding(top = 12.dp)) {
+                                    Text(stringResource(R.string.show_all))
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(songs, key = { index, track -> "song:$index:${track.id}" }) { index, track ->
+                        TrackRow(track, onClick = { actions.play(songs, index) })
                     }
                 }
                 if (shown.albums.isNotEmpty()) {

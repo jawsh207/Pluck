@@ -1,22 +1,42 @@
 package app.music.pluck
 
 import android.app.Application
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.ExoPlayer
+import app.music.pluck.data.AudioMemory
+import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
 import app.music.pluck.data.PluckDatabase
 import app.music.pluck.data.ShelfCache
 import app.music.pluck.extract.CachingMusicSource
+import app.music.pluck.extract.LyricsSource
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NewPipeMusicSource
+import app.music.pluck.player.AudioEffects
 import app.music.pluck.player.PlayerPrefs
+import app.music.pluck.player.SleepTimer
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
+
+/** How much played music the song cache keeps before dropping the least recently played. */
+private const val SONG_CACHE_BYTES = 512L * 1024 * 1024
 
 /**
  * Holds the app's long-lived pieces, made the first time they're needed: the HTTP client, the
- * [source] that reads YouTube Music, and the user's [library]. Screens and the playback service reach them through
+ * [source] that reads YouTube Music, the user's [library], the song cache and downloads, the
+ * sound effects and the sleep timer. Screens and the playback service reach them through
  * [Application], so there's one of each however many are running.
  */
 class PluckApplication : Application() {
+    /** For work that outlives a screen (saving, timers), for as long as the app runs. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** The app's one HTTP client, shared by the extractor, the player and artwork loading. */
     val httpClient: OkHttpClient by lazy { NewPipeMusicSource.httpClient(cacheDir) }
 
@@ -27,6 +47,9 @@ class PluckApplication : Application() {
      */
     val source: MusicSource by lazy { CachingMusicSource(NewPipeMusicSource.start(httpClient, Locale.getDefault())) }
 
+    /** Synced lyrics, from LRCLIB. */
+    val lyrics: LyricsSource by lazy { LyricsSource(httpClient) }
+
     /** Home and Explore as last shown, kept on the phone so the next launch shows them at once. */
     val shelfCache: ShelfCache by lazy { ShelfCache(cacheDir) }
 
@@ -35,4 +58,30 @@ class PluckApplication : Application() {
 
     /** The user's library (liked songs, playlists, history and more), kept in pluck.db. */
     val library: Library by lazy { Library(PluckDatabase.open(this)) }
+
+    /**
+     * Played songs' audio, kept in the cache folder (up to [SONG_CACHE_BYTES]) so playing one
+     * again starts at once and uses no data. Android may clear it when space runs low.
+     */
+    val songCache: SimpleCache by lazy {
+        SimpleCache(File(cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(SONG_CACHE_BYTES), StandaloneDatabaseProvider(this))
+    }
+
+    /** The last audio file found for each song, so cached songs play offline. */
+    val audioMemory: AudioMemory by lazy { AudioMemory(cacheDir) }
+
+    /** Songs downloaded for offline listening. */
+    val downloads: Downloads by lazy { Downloads(this, httpClient) }
+
+    /** The equalizer and volume levelling. */
+    val effects: AudioEffects by lazy { AudioEffects(playerPrefs) }
+
+    /** The sleep timer. */
+    val sleepTimer: SleepTimer by lazy { SleepTimer(appScope) }
+
+    /** Whether music videos are shown (Settings), as state the screens follow. */
+    val showVideos by lazy { androidx.compose.runtime.mutableStateOf(playerPrefs.showVideos) }
+
+    /** The playback service's player while it runs (for the widget), or null. */
+    @Volatile var servicePlayer: ExoPlayer? = null
 }

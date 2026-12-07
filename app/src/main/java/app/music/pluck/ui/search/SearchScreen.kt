@@ -63,6 +63,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.extract.Track
+import app.music.pluck.ui.components.LocalShowVideos
 import app.music.pluck.data.Library
 import app.music.pluck.ui.LocalOnTop
 import androidx.compose.material.icons.rounded.History
@@ -200,7 +202,9 @@ private fun FilterChips(selected: SearchFilter, onSelect: (SearchFilter) -> Unit
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SearchFilter.entries.forEach { entry ->
+        // The Videos filter is left out when Settings hides music videos.
+        val showVideos = LocalShowVideos.current
+        SearchFilter.entries.filter { showVideos || it != SearchFilter.Videos }.forEach { entry ->
             FilterChip(
                 selected = entry == selected,
                 onClick = { if (entry != selected) onSelect(entry) },
@@ -310,6 +314,9 @@ private fun Results(state: SearchState, onOpen: (MusicItem) -> Unit, modifier: M
             modifier,
         )
         else -> {
+            // Music videos are left out when Settings hides them.
+            val showVideos = LocalShowVideos.current
+            val shown = if (showVideos) state.results else state.results.filterNot { it is Track && it.isVideo }
             val list = rememberLazyListState()
             // Start loading the next part a few rows before the end, so scrolling rarely waits.
             LaunchedEffect(list, state) {
@@ -320,7 +327,7 @@ private fun Results(state: SearchState, onOpen: (MusicItem) -> Unit, modifier: M
             // A new search or filter starts back at the top.
             LaunchedEffect(state.current) { list.scrollToItem(0) }
             LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(state.results, key = { it.url }) { item ->
+                items(shown, key = { it.url }) { item ->
                     MusicItemRow(item, onClick = { onOpen(item) })
                 }
                 if (state.loadingMore) {

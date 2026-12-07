@@ -141,6 +141,9 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
+    // Downloading songs for offline listening in the background.
+    implementation(libs.androidx.work.runtime)
+
     // Reading YouTube Music's own answers (artist pages, albums, radio, suggestions).
     implementation(libs.kotlinx.serialization.json)
     // Loading and caching album art and artist pictures, over the same OkHttp.

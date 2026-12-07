@@ -137,4 +137,72 @@
     <string name="error_unavailable_title">Can\'t be played</string>
     <string name="error_broken_title">YouTube changed something</string>
     <string name="error_broken_body">Pluck couldn\'t read YouTube\'s page. A fix usually arrives in an update within a few days.</string>
+
+    <!-- Now playing extras -->
+    <string name="lyrics">Lyrics</string>
+    <string name="lyrics_none">No lyrics found for this song</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_end_of_song">End of this song</string>
+    <string name="sleep_end_of_song_on">Stops after this song</string>
+    <string name="sleep_minutes_left">Stops in %1$d min</string>
+    <string name="sleep_off">Turn off timer</string>
+    <plurals name="sleep_in_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="drag_to_move">Drag to move</string>
+
+    <!-- Downloads -->
+    <string name="download">Download</string>
+    <string name="download_all">Download all</string>
+    <string name="remove_download">Remove download</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloading_count">%1$d downloading</string>
+    <plurals name="downloading_songs">
+        <item quantity="one">Downloading %1$d song</item>
+        <item quantity="other">Downloading %1$d songs</item>
+    </plurals>
+    <string name="downloads_empty_title">Nothing downloaded yet</string>
+    <string name="downloads_empty_body">Download songs, albums or playlists from their menus to play them without a connection.</string>
+
+    <!-- Artist -->
+    <string name="show_all">Show all</string>
+
+    <!-- Importing a playlist -->
+    <string name="import_playlist">Import a playlist</string>
+    <string name="import_action">Import</string>
+    <string name="import_link">YouTube or YouTube Music link</string>
+    <string name="import_not_a_playlist">That isn\'t a link to a playlist or album</string>
+    <string name="import_found">%1$d songs so far…</string>
+
+    <!-- Equalizer -->
+    <string name="equalizer">Equalizer</string>
+    <string name="equalizer_on">Use the equalizer</string>
+    <string name="equalizer_custom">Custom</string>
+    <string name="equalizer_play_first">Play a song first, then come back here to set the equalizer.</string>
+    <string name="equalizer_summary_on">On</string>
+    <string name="equalizer_summary_off">Off</string>
+
+    <!-- More settings -->
+    <string name="settings_level">Even out volume</string>
+    <string name="settings_level_summary">Plays loud and quiet songs at about the same volume</string>
+    <string name="settings_videos">Show music videos</string>
+    <string name="settings_videos_summary">Includes videos in search, shelves and radio</string>
+    <string name="settings_cache">Clear song cache</string>
+    <string name="settings_cache_summary">Songs heard recently are kept so replays use no data</string>
+    <string name="settings_cache_body">Recently played songs will need to load again. Downloads are kept.</string>
+    <string name="settings_cache_cleared">Song cache cleared</string>
+    <string name="settings_export">Export library</string>
+    <string name="settings_export_summary">Saves liked songs, playlists, albums and artists to a file</string>
+    <string name="settings_exported">Library exported</string>
+    <string name="settings_export_failed">Couldn\'t save the file</string>
+    <string name="settings_import">Import library</string>
+    <string name="settings_import_summary">Adds a library file\'s songs, playlists, albums and artists here</string>
+    <string name="settings_import_failed">That isn\'t a Pluck library file</string>
+    <string name="settings_imported">Imported %1$d liked songs and %2$d playlists</string>
+
+    <!-- Widget -->
+    <string name="widget_idle">Nothing playing</string>
+    <string name="widget_description">What\'s playing, with play and skip</string>
 </resources>

@@ -15,6 +15,8 @@ sealed interface MusicItem {
 /**
  * A song (or a music video, which plays the same way). [id] is YouTube's 11-character video id,
  * which the queue and the player key it by. [durationSeconds] is -1 when YouTube didn't say.
+ * [isVideo] marks a music video or someone's upload rather than the song's own audio track, as
+ * YouTube Music labels them; Settings can hide those.
  */
 data class Track(
     override val url: String,
@@ -24,6 +26,7 @@ data class Track(
     val artistUrl: String?,
     val artworkUrl: String?,
     val durationSeconds: Long,
+    val isVideo: Boolean = false,
 ) : MusicItem
 
 /** Whether a collection is an album (or single or EP) or a playlist someone made. */
@@ -71,7 +74,8 @@ data class Collection(
 
 /**
  * An artist's page on YouTube Music: their picture, their top songs, and their albums and
- * singles. [subscribers] is YouTube's own short count ("1.2M"), already in the phone's language;
+ * singles. [allSongsUrl] is the playlist of all their songs (the top songs' "Show all"), when
+ * YouTube Music has one. [subscribers] is YouTube's own short count ("1.2M"), already in the phone's language;
  * [audience] YouTube's whole "monthly audience" line, when it gives one. Either list may be empty.
  */
 data class Artist(
@@ -83,6 +87,7 @@ data class Artist(
     val audience: String?,
     val songs: List<Track>,
     val albums: List<CollectionSummary>,
+    val allSongsUrl: String? = null,
 )
 
 /**
@@ -108,5 +113,9 @@ data class AudioOption(
     val dashManifest: String? = null,
 )
 
-/** Everything the player needs to start a song: which file to load, and how. */
-data class PlayableAudio(val url: String, val mimeType: String?, val dashManifest: String?)
+/**
+ * Everything the player needs to start a song: which file to load, and how. [loudnessDb] is how
+ * much louder than YouTube's reference level the song is (negative when quieter), for evening out
+ * the volume between songs; null when YouTube didn't say.
+ */
+data class PlayableAudio(val url: String, val mimeType: String?, val dashManifest: String?, val loudnessDb: Float? = null)

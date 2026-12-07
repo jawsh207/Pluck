@@ -20,4 +20,29 @@ class PlayerPrefs(context: Context) {
     var keepHistory: Boolean
         get() = prefs.getBoolean("keepHistory", true)
         set(value) = prefs.edit().putBoolean("keepHistory", value).apply()
+
+    /** Whether loud songs are turned down and quiet ones up, so the volume stays even between songs. */
+    var levelVolume: Boolean
+        get() = prefs.getBoolean("levelVolume", true)
+        set(value) = prefs.edit().putBoolean("levelVolume", value).apply()
+
+    /** Whether music videos (and people's uploads) show alongside songs, and play in radio. */
+    var showVideos: Boolean
+        get() = prefs.getBoolean("showVideos", true)
+        set(value) = prefs.edit().putBoolean("showVideos", value).apply()
+
+    /** Whether the equalizer is on. */
+    var equalizerOn: Boolean
+        get() = prefs.getBoolean("equalizerOn", false)
+        set(value) = prefs.edit().putBoolean("equalizerOn", value).apply()
+
+    /** The equalizer's chosen preset, by its index on this phone, or -1 for the user's own band levels. */
+    var equalizerPreset: Int
+        get() = prefs.getInt("equalizerPreset", 0)
+        set(value) = prefs.edit().putInt("equalizerPreset", value).apply()
+
+    /** The user's own band levels (millibels, lowest band first), used when [equalizerPreset] is -1. */
+    var equalizerBands: List<Int>
+        get() = prefs.getString("equalizerBands", null)?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty()
+        set(value) = prefs.edit().putString("equalizerBands", value.joinToString(",")).apply()
 }

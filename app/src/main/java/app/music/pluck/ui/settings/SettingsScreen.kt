@@ -42,6 +42,19 @@ import androidx.compose.ui.unit.dp
 import app.music.pluck.BuildConfig
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.data.decodeLibrary
+import app.music.pluck.data.encodeLibrary
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Equalizer
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.OndemandVideo
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.music.pluck.ui.LocalMessenger
 import app.music.pluck.ui.components.ListRow
 import app.music.pluck.ui.components.SEGMENT_GAP
@@ -53,16 +66,17 @@ import kotlinx.coroutines.launch
 private const val SOURCE_URL = "https://github.com/jawsh207/Pluck"
 
 /** Which dialog is open, if any. */
-private enum class Dialog { ClearHistory, ClearSearches, Licenses }
+private enum class Dialog { ClearHistory, ClearSearches, ClearCache, Licenses }
 
 /**
  * The app's settings, opened from the gear in the search bar, as grouped lists like Siphon's and
- * Gallery's: Playback (save data, radio when the queue ends), History (keep it, clear it, clear
- * searches) and About (version, YouTube support version, source code, licences). Each change is
- * saved at once.
+ * Gallery's: Playback (save data, radio when the queue ends, even out volume, music videos, the
+ * equalizer, clearing the song cache), Library (export it to a file, import one), History (keep
+ * it, clear it, clear searches) and About (version, YouTube support version, source code,
+ * licences). Each change is saved at once.
  */
 @Composable
-fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
+fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () -> Unit) {
     val player = app.playerPrefs
     val scope = rememberCoroutineScope()
     val messenger = LocalMessenger.current
@@ -71,6 +85,38 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
     var saveData by remember { mutableStateOf(player.saveData) }
     var radio by remember { mutableStateOf(player.radio) }
     var keepHistory by remember { mutableStateOf(player.keepHistory) }
+    var levelVolume by remember { mutableStateOf(player.levelVolume) }
+    var showVideos by app.showVideos
+    val cacheCleared = stringResource(R.string.settings_cache_cleared)
+    val exported = stringResource(R.string.settings_exported)
+    val exportFailed = stringResource(R.string.settings_export_failed)
+    val importFailed = stringResource(R.string.settings_import_failed)
+    val context = LocalContext.current
+    // Saving the library to a file the user picks, and reading one back.
+    val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = runCatching {
+                val text = encodeLibrary(app.library.snapshot())
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
+            }.isSuccess
+            messenger.show(if (ok) exported else exportFailed)
+        }
+    }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val snapshot = runCatching {
+                withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }
+            }.getOrNull()?.let(::decodeLibrary)
+            if (snapshot == null) {
+                messenger.show(importFailed)
+            } else {
+                app.library.restore(snapshot)
+                messenger.show(context.getString(R.string.settings_imported, snapshot.liked.size, snapshot.playlists.size))
+            }
+        }
+    }
     val historyCleared = stringResource(R.string.settings_history_cleared)
     val searchesCleared = stringResource(R.string.settings_searches_cleared)
 
@@ -99,7 +145,7 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
             item(key = "playback") { SectionHeader(stringResource(R.string.settings_playback)) }
             item(key = "save-data") {
                 ListRow(
-                    Icons.Outlined.DataSaverOn, stringResource(R.string.settings_save_data), segmentShape(0, 2), row,
+                    Icons.Outlined.DataSaverOn, stringResource(R.string.settings_save_data), segmentShape(0, 6), row,
                     summary = stringResource(R.string.settings_save_data_summary),
                     onClick = { saveData = !saveData; player.saveData = saveData },
                     trailing = { Switch(checked = saveData, onCheckedChange = { saveData = it; player.saveData = it }) },
@@ -107,10 +153,56 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
             }
             item(key = "radio") {
                 ListRow(
-                    Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(1, 2), row,
+                    Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(1, 6), row,
                     summary = stringResource(R.string.settings_radio_summary),
                     onClick = { radio = !radio; player.radio = radio },
                     trailing = { Switch(checked = radio, onCheckedChange = { radio = it; player.radio = it }) },
+                )
+            }
+            item(key = "level") {
+                ListRow(
+                    Icons.Outlined.GraphicEq, stringResource(R.string.settings_level), segmentShape(2, 6), row,
+                    summary = stringResource(R.string.settings_level_summary),
+                    onClick = { levelVolume = !levelVolume; player.levelVolume = levelVolume },
+                    trailing = { Switch(checked = levelVolume, onCheckedChange = { levelVolume = it; player.levelVolume = it }) },
+                )
+            }
+            item(key = "videos") {
+                ListRow(
+                    Icons.Outlined.OndemandVideo, stringResource(R.string.settings_videos), segmentShape(3, 6), row,
+                    summary = stringResource(R.string.settings_videos_summary),
+                    onClick = { showVideos = !showVideos; player.showVideos = showVideos },
+                    trailing = { Switch(checked = showVideos, onCheckedChange = { showVideos = it; player.showVideos = it }) },
+                )
+            }
+            item(key = "equalizer") {
+                ListRow(
+                    Icons.Outlined.Equalizer, stringResource(R.string.equalizer), segmentShape(4, 6), row,
+                    summary = stringResource(if (player.equalizerOn) R.string.equalizer_summary_on else R.string.equalizer_summary_off),
+                    onClick = onEqualizer,
+                )
+            }
+            item(key = "cache") {
+                ListRow(
+                    Icons.Outlined.Storage, stringResource(R.string.settings_cache), segmentShape(5, 6), row,
+                    summary = stringResource(R.string.settings_cache_summary),
+                    onClick = { dialog = Dialog.ClearCache },
+                )
+            }
+
+            item(key = "library") { SectionHeader(stringResource(R.string.tab_library)) }
+            item(key = "export") {
+                ListRow(
+                    Icons.Outlined.Upload, stringResource(R.string.settings_export), segmentShape(0, 2), row,
+                    summary = stringResource(R.string.settings_export_summary),
+                    onClick = { exportFile.launch("Pluck library.json") },
+                )
+            }
+            item(key = "import") {
+                ListRow(
+                    Icons.Outlined.Download, stringResource(R.string.settings_import), segmentShape(1, 2), row,
+                    summary = stringResource(R.string.settings_import_summary),
+                    onClick = { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 )
             }
 
@@ -168,6 +260,17 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit) {
             title = stringResource(R.string.settings_clear_searches),
             body = stringResource(R.string.settings_clear_searches_body),
             onConfirm = { scope.launch { app.library.clearSearches(); messenger.show(searchesCleared) } },
+            onDismiss = { dialog = null },
+        )
+        Dialog.ClearCache -> Confirm(
+            title = stringResource(R.string.settings_cache),
+            body = stringResource(R.string.settings_cache_body),
+            onConfirm = {
+                app.appScope.launch {
+                    runCatching { app.songCache.keys.toList().forEach { app.songCache.removeResource(it) } }
+                    withContext(Dispatchers.Main) { messenger.show(cacheCleared) }
+                }
+            },
             onDismiss = { dialog = null },
         )
         Dialog.Licenses -> AlertDialog(

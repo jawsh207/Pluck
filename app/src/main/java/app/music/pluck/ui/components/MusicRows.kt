@@ -45,6 +45,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.Download
+import app.music.pluck.data.DownloadState
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import app.music.pluck.data.formatDuration
 import app.music.pluck.extract.ArtistSummary
 import app.music.pluck.extract.CollectionKind
@@ -78,7 +83,19 @@ interface TrackActions {
 
     /** Opens the sheet for adding [track] to the user's playlists. */
     fun addToPlaylist(track: Track)
+
+    /** Downloads [tracks] for offline listening. */
+    fun download(tracks: List<Track>)
+
+    /** Deletes the download of the song [videoId]. */
+    fun removeDownload(videoId: String)
 }
+
+/** The songs in the downloads (done or under way), by video id, for the download marks and menu items. */
+val LocalDownloads = staticCompositionLocalOf<Map<String, Download>> { emptyMap() }
+
+/** Whether music videos are shown (Settings); lists leave them out when not. */
+val LocalShowVideos = staticCompositionLocalOf { true }
 
 /** The ids of the songs the user has liked, for hearts and the Like menu item. */
 val LocalLikedIds = staticCompositionLocalOf<Set<String>> { emptySet() }
@@ -134,6 +151,7 @@ fun TrackRow(
 ) {
     val actions = LocalTrackActions.current
     val liked = track.id in LocalLikedIds.current
+    val download = LocalDownloads.current[track.id]
     var menu by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -153,6 +171,15 @@ fun TrackRow(
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (download?.state == DownloadState.Done) {
+                    Icon(
+                        Icons.Rounded.DownloadDone,
+                        contentDescription = stringResource(R.string.downloaded),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 if (liked) {
                     Icon(
                         Icons.Rounded.Favorite,
@@ -206,6 +233,14 @@ fun TrackRow(
                     onClick = {
                         menu = false
                         actions.addToPlaylist(track)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (download != null) R.string.remove_download else R.string.download)) },
+                    leadingIcon = { Icon(if (download != null) Icons.Rounded.DeleteOutline else Icons.Rounded.Download, null) },
+                    onClick = {
+                        menu = false
+                        if (download != null) actions.removeDownload(track.id) else actions.download(listOf(track))
                     },
                 )
                 DropdownMenuItem(

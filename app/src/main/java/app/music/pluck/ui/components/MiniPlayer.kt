@@ -20,6 +20,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +37,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
 import app.music.pluck.player.LocalPlayerState
+
+/**
+ * Where the mini player's artwork is on screen (in the window's coordinates), so Now playing can
+ * shrink into it when it's dragged down, as Siphon's video page shrinks into its mini player.
+ * Null while no mini player is showing.
+ */
+@Stable
+class MiniPlayerSpot {
+    /** The artwork's bounds, or null. */
+    var bounds: Rect? by mutableStateOf(null)
+}
+
+/** The app's [MiniPlayerSpot], provided by the app's frame. */
+val LocalMiniPlayerSpot = staticCompositionLocalOf<MiniPlayerSpot?> { null }
 
 /**
  * The bar at the bottom of every screen while something is queued: the song's artwork, title and
@@ -46,7 +69,14 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Column(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onOpen)) {
             Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(meta.artworkUri?.toString(), 44.dp, shape = RoundedCornerShape(10.dp))
+                val spot = LocalMiniPlayerSpot.current
+                DisposableEffect(spot) { onDispose { spot?.bounds = null } }
+                Artwork(
+                    meta.artworkUri?.toString(),
+                    44.dp,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.onGloballyPositioned { spot?.bounds = it.boundsInRoot() },
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

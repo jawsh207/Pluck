@@ -30,12 +30,19 @@ import app.music.pluck.extract.Track
 /** How wide a card's artwork is. */
 private val CARD = 136.dp
 
-/** A titled row of cards that scrolls sideways, as on YouTube Music's Home and Explore pages. */
+/**
+ * A titled row of cards that scrolls sideways, as on YouTube Music's Home and Explore pages,
+ * without music videos when Settings hides them.
+ */
 @Composable
 fun ShelfRow(title: String, items: List<MusicItem>, onOpen: (MusicItem) -> Unit) {
+    // Music videos are left out when Settings hides them; a row left empty isn't shown.
+    val showVideos = LocalShowVideos.current
+    val shown = if (showVideos) items else items.filterNot { it is Track && it.isVideo }
+    if (shown.isEmpty()) return
     SectionHeader(title)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
-        items(items, key = { it.url }) { item -> MusicCard(item, onClick = { onOpen(item) }) }
+        items(shown, key = { it.url }) { item -> MusicCard(item, onClick = { onOpen(item) }) }
     }
 }
 
