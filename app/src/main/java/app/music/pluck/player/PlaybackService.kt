@@ -185,7 +185,7 @@ class PlaybackService : MediaLibraryService() {
         val audio = app.downloads.playable(videoId) ?: lookUpAudio(videoId)
         Log.i(TAG, "Found $videoId in ${System.currentTimeMillis() - started} ms: ${audio.mimeType}, manifest=${audio.dashManifest != null}")
         audio.loudnessDb?.let { loudness[videoId] = it }
-        if (audio.loudnessDb == null && app.playerPrefs.levelVolume && videoId !in loudness) {
+        if (audio.loudnessDb == null && app.playerPrefs.levelVolume && !loudness.containsKey(videoId)) {
             scope.launch(Dispatchers.IO) {
                 runCatching { app.source.loudness(videoId) }.getOrNull()?.let { loudness[videoId] = it }
                 launch(Dispatchers.Main) { applyLevel() }
