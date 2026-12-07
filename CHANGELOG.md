@@ -2,6 +2,17 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.1.1
+
+Fixes songs stopping after a few have played.
+
+- When YouTube asks to confirm you're not a bot, Pluck waits and asks again, and plays a recently
+  heard song from the song cache if it's still refused.
+- A song that fails is looked up again once, then skipped, so the music keeps going.
+- Pressing play or skipping after an error now really tries again.
+- The message under the song says why it couldn't play.
+- Fewer requests to YouTube per song: loudness is only asked for when Even out volume is on.
+
 ## 0.1.0
 
 The first release of Pluck: YouTube Music, audio only.
