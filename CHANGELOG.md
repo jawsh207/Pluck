@@ -2,6 +2,15 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.1.4
+
+Fixes songs failing to play at all.
+
+- Parts of songs are asked for the way NewPipe's player does. YouTube had started sending the
+  whole file when Pluck asked for a part, which made every song fail with an error.
+- The song cache is cleared once, in case it kept broken pieces. Recently played songs load
+  again the first time; downloads are kept.
+
 ## 0.1.3
 
 Fixes songs stopping about a minute in.
