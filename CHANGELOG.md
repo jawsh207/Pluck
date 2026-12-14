@@ -2,6 +2,14 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.1.3
+
+Fixes songs stopping about a minute in.
+
+- When YouTube stops accepting a song's address part way through (usually about a minute in),
+  Pluck looks the song up again at once and carries on from a fresh address while what's
+  loaded keeps playing, instead of asking again with the refused one until the music ran out.
+
 ## 0.1.2
 
 Fixes the player skipping through songs when they won't play.
