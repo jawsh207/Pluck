@@ -106,6 +106,10 @@ class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val lookups: ExecutorService = Executors.newFixedThreadPool(2)
     private val loudness = ConcurrentHashMap<String, Float>()
+    private val fresh = FreshAddresses(
+        lookUp = { videoId -> runBlocking { app.source.audio(videoId, saveData = app.playerPrefs.saveData) }.also { app.audioMemory.remember(videoId, it) }.url },
+        note = ::note,
+    )
     private val lastReload = HashMap<String, Long>()
     private var radioJob: Job? = null
     private var radioSeed: String? = null
@@ -120,7 +124,8 @@ class PlaybackService : MediaLibraryService() {
         // Network requests go through the song cache, keyed by the song and file rather than the
         // address (which changes each time it's looked up), so cached pieces are found again.
         // Refused or failed audio requests are written to the log, to see why a song stopped.
-        val audioClient = app.httpClient.newBuilder().addNetworkInterceptor { chain ->
+        // When YouTube turns an address down part way through a song, a fresh one is swapped in.
+        val audioClient = app.httpClient.newBuilder().addInterceptor(fresh).addNetworkInterceptor { chain ->
             val response = chain.proceed(chain.request())
             if (response.code >= 400) {
                 val url = chain.request().url
@@ -193,6 +198,7 @@ class PlaybackService : MediaLibraryService() {
     private fun resolveAudio(videoId: String): PlayableAudio {
         val started = System.currentTimeMillis()
         val audio = app.downloads.playable(videoId) ?: lookUpAudio(videoId)
+        fresh.remember(videoId, audio.url)
         val uri = android.net.Uri.parse(audio.url)
         note("Found $videoId in ${System.currentTimeMillis() - started} ms (itag ${uri.getQueryParameter("itag")}, client ${uri.getQueryParameter("c")})")
         audio.loudnessDb?.let { loudness[videoId] = it }

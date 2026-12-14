@@ -157,7 +157,10 @@ address found for each song is also kept (`data/AudioMemory.kt`), so a cached so
 no connection.
 
 When YouTube answers "too many requests", the request is retried after a wait
-(`player/YouTubeRetryPolicy.kt`, from Siphon). When it asks to confirm we're not a bot (it does
+(`player/YouTubeRetryPolicy.kt`, from Siphon). YouTube sometimes stops accepting an audio address
+after about the first megabyte (a minute of music); when that happens the song is looked up
+again at once and the rest is loaded from the fresh address, while what's already loaded keeps
+playing (`player/FreshAddresses.kt`). A refused address isn't asked again. When it asks to confirm we're not a bot (it does
 now and then after several songs), the song is asked for again after 3 and then 8 seconds, and a
 song in the song cache plays from there. If a song fails to load or play, or stays loading for
 15 seconds, its address is looked up again and it carries on from the same spot; if it fails
