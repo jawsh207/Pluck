@@ -147,7 +147,8 @@ A queued song carries only its id, title, artist and artwork (`player/QueueItems
 address of its audio is looked up just before it plays, or a little before the song ahead of it
 ends (`player/ResolvingAudioSource.kt`), because YouTube's addresses stop working after some
 hours. The best file of the song's own sound is chosen (`extract/AudioChoice.kt`) and fetched in
-small pieces, the way YouTube's servers require (`player/AudioSourceFactory.kt`,
+small pieces, shaped the way NewPipe's own player shapes them for whole audio files: POST
+requests numbered per file, with the part wanted in a Range header (`player/AudioSourceFactory.kt`,
 `extract/StreamRequests.kt`).
 
 A downloaded song plays from its file without asking YouTube. Otherwise the audio goes through

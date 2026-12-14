@@ -65,7 +65,12 @@ class PluckApplication : Application() {
      * again starts at once and uses no data. Android may clear it when space runs low.
      */
     val songCache: SimpleCache by lazy {
-        SimpleCache(File(cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(SONG_CACHE_BYTES), StandaloneDatabaseProvider(this))
+        val database = StandaloneDatabaseProvider(this)
+        // The first song cache ("songs") may hold pieces saved wrongly by Pluck 0.1.3 and
+        // earlier (whole files kept as parts of them), so it's thrown away and a new one started.
+        val old = File(cacheDir, "songs")
+        if (old.exists()) runCatching { SimpleCache.delete(old, database) }
+        SimpleCache(File(cacheDir, "songs-2"), LeastRecentlyUsedCacheEvictor(SONG_CACHE_BYTES), database)
     }
 
     /** What went wrong while playing, for Settings → Playback log. */

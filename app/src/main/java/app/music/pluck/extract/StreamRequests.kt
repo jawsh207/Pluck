@@ -15,9 +15,10 @@ import java.util.concurrent.atomic.AtomicLong
  * - requests are sent as POST with the two-byte body YouTube's own apps send;
  * - each carries a request number (`rn`), counting up from 1 for each file, as YouTube's own
  *   players do;
- * - the part of the file wanted goes in the address (`range=start-end`) instead of a Range
- *   header. YouTube then answers 200 rather than 206, so the reply is relabelled as the partial
- *   content it is, or the player would think it got the file from the start;
+ * - the part of the file wanted stays in the Range header, as NewPipe does for whole audio files
+ *   (it moves it into the address only for live and segmented streams, which Pluck doesn't play).
+ *   YouTube answers 206 with just that part; if it ever sends the whole file instead (200), the
+ *   player skips to the part it asked for itself;
  * - the browser identity matches the client: Apple Vision for streams from that client, desktop
  *   Firefox otherwise, with a browser's Origin and Referer for streams from the web client.
  *
@@ -39,10 +40,6 @@ class StreamRequests : Interceptor {
             val file = "${url.queryParameter("id")}:${url.queryParameter("itag")}"
             newUrl.addQueryParameter("rn", requestNumbers.getOrPut(file) { AtomicLong(0) }.incrementAndGet().toString())
         }
-        val range = request.header("Range")?.let(::parseRange)
-        if (range != null && url.queryParameter("range") == null) {
-            newUrl.addQueryParameter("range", "${range.first}-${range.second ?: ""}")
-        }
         val builder = request.newBuilder()
             .url(newUrl.build())
             .post(POST_BODY.toRequestBody(null))
@@ -51,8 +48,8 @@ class StreamRequests : Interceptor {
             .header("Content-Length", POST_BODY.size.toString())
             .removeHeader("Transfer-Encoding")
             .header("Accept-Encoding", "identity")
-        // The range now travels in the address (or, from the very start, isn't needed).
-        if (range != null || request.header("Range")?.trim() == "bytes=0-") builder.removeHeader("Range")
+        // The whole file from the start needs no range.
+        if (request.header("Range")?.trim() == "bytes=0-") builder.removeHeader("Range")
         if (YoutubeParsingHelper.isVisionOsStreamingUrl(text)) {
             builder.header("User-Agent", YoutubeParsingHelper.getVisionOsUserAgent(null))
         } else {
@@ -65,15 +62,7 @@ class StreamRequests : Interceptor {
             builder.header("Sec-Fetch-Mode", "cors")
             builder.header("Sec-Fetch-Site", "cross-site")
         }
-        val response = chain.proceed(builder.build())
-        if (range == null || response.code != 200) return response
-        val length = response.body.contentLength()
-        val end = range.second ?: if (length >= 0) range.first + length - 1 else null
-        return response.newBuilder()
-            .code(206)
-            .message("Partial Content")
-            .header("Content-Range", "bytes ${range.first}-${end ?: ""}/*")
-            .build()
+        return chain.proceed(builder.build())
     }
 
     /** The body shared by every request. */
@@ -81,18 +70,4 @@ class StreamRequests : Interceptor {
         /** "x" and a zero byte, what YouTube's own apps send. */
         val POST_BODY = byteArrayOf(0x78, 0)
     }
-}
-
-/**
- * The start and end (null if open-ended) of a "bytes=start-end" Range header; null for any other
- * form, which is then left as a header.
- */
-internal fun parseRange(header: String): Pair<Long, Long?>? {
-    val match = Regex("^bytes=(\\d+)-(\\d*)$").matchEntire(header.trim()) ?: return null
-    val start = match.groupValues[1].toLongOrNull() ?: return null
-    val end = match.groupValues[2].ifEmpty { null }?.toLongOrNull()
-    if (end != null && end < start) return null
-    // A request for the whole file from the start needs no range at all.
-    if (start == 0L && end == null) return null
-    return start to end
 }
