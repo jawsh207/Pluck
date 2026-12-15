@@ -255,3 +255,4 @@ extractor couldn't read.
 | `version.txt` | The version code and name |
 | `CHANGELOG.md` | What changed in each release |
 | `zapstore.yaml` | The Zapstore listing: where releases come from, and the text the store shows |
+| `fastlane/metadata/android/en-US/images/phoneScreenshots/` | The screenshots shown in the README and on Zapstore, picked from the Screenshots workflow's run |

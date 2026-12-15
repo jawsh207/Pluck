@@ -8,6 +8,15 @@ No account and no Google services. Pluck reads YouTube Music the way a browser d
 only the sound. Everything it shows comes from YouTube Music's own catalog, so results are
 music: no vlogs, reactions or other plain-YouTube videos.
 
+
+## Screenshots
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Explore"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="Search, with the mini player">
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Now playing"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Settings">
+
+Taken on an emulator by the Screenshots workflow (`.github/workflows/screenshots.yml`).
+
 ## Where the music comes from
 
 Pluck works the way most YouTube Music apps do, in two parts:
@@ -58,8 +67,12 @@ Early. Done so far:
 - **Home-screen widget** with what's playing, previous, play/pause and next.
 - **Android Auto:** Liked songs, Recently played, Downloads and your playlists to browse and
   play in the car.
-- **Sturdier playback,** as in Siphon: when YouTube says "too many requests", Pluck waits and
-  tries again; a song stuck loading is looked up again and carries on from the same spot.
+- **Sturdier playback,** as in Siphon: when YouTube says "too many requests" or asks to confirm
+  you're not a bot, Pluck waits and tries again (and plays a recently heard song from the song
+  cache if it's still refused); a song stuck loading, or whose address stops working part way
+  through, is looked up again and carries on from the same spot. A song that fails is looked up
+  once more, then skipped; after three failures in a row playback stops and says why, and
+  pressing play tries again.
 - **Queue:** play next, add to queue, start radio and go to artist from any song's menu.
 - **Library,** kept on the phone: liked songs (the heart on the now-playing screen, or Like in
   any song's menu), your own playlists (add songs from their menu; rename, reorder, delete),
@@ -75,8 +88,9 @@ Early. Done so far:
   memory, and the launch window matches the app's colours instead of flashing black.
 - **Settings:** save data (smaller audio), keep playing with radio, even out volume, show or
   hide music videos, the equalizer, clear the song cache, export and import the library, keep
-  or clear the history and past searches, and the version, YouTube support version, source code
-  and licences.
+  or clear the history and past searches, the playback log (what went wrong when songs stopped
+  or skipped, to copy and share), and the version, YouTube support version, source code and
+  licences.
 - **Now playing** can be dragged down to close it, as Siphon's video page can.
 - **Radio:** a song played on its own is followed by YouTube Music's radio for it, and whenever
   the queue's last song starts, more radio is added after it, so music keeps going (unless
