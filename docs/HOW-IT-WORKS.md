@@ -237,6 +237,7 @@ extractor couldn't read.
 | Emulator walk-through | Every tab, Settings, a search and a song playing, on the shrunk APK, before any release | `scripts/ci/smoke-test.sh` |
 | Nightly check | Tests the latest release; ships a hotfix from the extractor's development branch if one works, or opens an issue | `.github/workflows/youtube-check.yml`, `scripts/ci/extractor-at.sh`, `scripts/ci/warm-jitpack.sh` |
 | Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |
+| Zapstore claim | Signs Zapstore's claim message with the release key, by hand from the Actions tab, so the Zapstore listing can be tied to this key | `.github/workflows/zapstore-claim.yml` |
 | Code descriptions | Fails the build if code lacks a plain-words description | `scripts/check-docs.py` |
 
 ## Other files
@@ -252,3 +253,4 @@ extractor couldn't read.
 | `res/drawable/ic_launcher_foreground.xml` | The launcher icon: a guitar pick with a note cut out |
 | `version.txt` | The version code and name |
 | `CHANGELOG.md` | What changed in each release |
+| `zapstore.yaml` | The Zapstore listing: where releases come from, and the text the store shows |
