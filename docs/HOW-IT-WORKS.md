@@ -239,6 +239,7 @@ extractor couldn't read.
 | Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |
 | Screenshots | By hand: opens the app on an emulator, saves each main screen and pushes the pictures to the `screenshots` branch for a look before they're used | `.github/workflows/screenshots.yml`, `scripts/ci/screenshots.sh` |
 | Zapstore claim | Signs Zapstore's claim message with the release key, by hand from the Actions tab, so the Zapstore listing can be tied to this key | `.github/workflows/zapstore-claim.yml` |
+| Zapstore publish | By hand after each release: builds Zapstore's zsp tool with one added file that signs the app's claim with the release key, then publishes the newest release to Zapstore, signed through a bunker from the `SIGN_WITH` secret | `.github/workflows/zapstore-publish.yml`, `scripts/ci/zapstore/ci_proof_signer.go` |
 | Code descriptions | Fails the build if code lacks a plain-words description | `scripts/check-docs.py` |
 
 ## Other files
