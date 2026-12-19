@@ -2,6 +2,20 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.1.5
+
+_Automatic release._
+
+Updates YouTube support (NewPipe Extractor v0.27.2).
+
+- Update NewPipe Extractor to v0.27.2
+- Explain publishing to Zapstore in the README
+- Add a Zapstore publish workflow
+- Add screenshots, and bring the README up to date
+- Fill the screenshots with real content
+- Add a Screenshots workflow
+- Set up the Zapstore listing and a claim workflow
+
 ## 0.1.4
 
 Fixes songs failing to play at all.
