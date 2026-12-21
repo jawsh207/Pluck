@@ -232,8 +232,8 @@ extractor couldn't read.
 | --- | --- | --- |
 | Test builds | Every push builds a "Pluck Dev" APK | `.github/workflows/build.yml` |
 | Live tests | Checks the real YouTube Music still works | `app/src/test/java/app/music/pluck/extract/LiveYouTubeMusicTest.kt`, `.github/workflows/live-tests.yml`, `scripts/ci/live-tests.sh` |
-| Extractor updates | Every three hours, adopts and releases a new extractor release once the live tests pass, or opens an issue | `.github/workflows/extractor-update.yml`, `.github/workflows/auto-release.yml` |
-| Other libraries | Dependabot opens updates weekly; minor and patch ones merge once the build and emulator walk-through pass | `.github/dependabot.yml`, `.github/workflows/dependabot-merge.yml` |
+| Extractor updates | Every three hours, adopts and releases a new extractor release once the live tests pass, or opens an issue (closed by itself once that version or a newer one is in use). Releases that change nothing for YouTube are skipped | `.github/workflows/extractor-update.yml`, `scripts/ci/extractor-changes.sh`, `.github/workflows/auto-release.yml` |
+| Other libraries | Dependabot opens updates weekly; they merge once the build and emulator walk-through pass (updates of the GitHub Actions need the `MERGE_TOKEN` secret) | `.github/dependabot.yml`, `.github/workflows/dependabot-merge.yml` |
 | Emulator walk-through | Every tab, Settings, a search and a song playing, on the shrunk APK, before any release | `scripts/ci/smoke-test.sh` |
 | Nightly check | Tests the latest release; ships a hotfix from the extractor's development branch if one works, or opens an issue | `.github/workflows/youtube-check.yml`, `scripts/ci/extractor-at.sh`, `scripts/ci/warm-jitpack.sh` |
 | Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |

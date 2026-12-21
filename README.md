@@ -121,11 +121,12 @@ refuse to build without the release key.
 
 ## Keeping up with YouTube
 
-YouTube changes its pages often, and NewPipe Extractor releases a fix each time. Pluck picks
+YouTube changes its pages often, and NewPipe Extractor releases fixes for that. Pluck picks
 these up by itself, exactly as Siphon does (the same workflows):
 
 - **Updates:** every three hours a GitHub Actions job (`extractor-update.yml`) looks for a new
-  extractor release. Each one is built, unit-tested and run against the real YouTube Music; if
+  extractor release. Ones that change nothing for YouTube (only SoundCloud, Bandcamp and so on)
+  are skipped. Each other one is built, unit-tested and run against the real YouTube Music; if
   everything passes, it's written into the build and a release goes out. If it fails, an issue
   points at what changed, and it's tried again on the next run.
 - **Nightly check:** every night the latest release is run against YouTube Music. If it's broken
@@ -134,8 +135,9 @@ these up by itself, exactly as Siphon does (the same workflows):
   covers Pluck's own YouTube Music client too; a change there that breaks it opens the same issue,
   since that fix is made in Pluck itself.
 - **Other libraries:** GitHub's Dependabot (`.github/dependabot.yml`) opens updates on Monday
-  mornings; minor and patch updates merge themselves once the build passes
-  (`dependabot-merge.yml`) and ship with the next release. Major updates wait for a person.
+  mornings; they merge themselves once the build and an emulator walk-through pass
+  (`dependabot-merge.yml`) and ship with the next release. Updates of the GitHub Actions
+  themselves need a token for that (see CONTRIBUTING.md), and otherwise wait for a person.
 
 No outside service or app is needed: it's all GitHub Actions and Dependabot, which are built
 into GitHub.
