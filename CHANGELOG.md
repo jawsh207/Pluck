@@ -2,6 +2,31 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.2.0
+
+A Home made from your own music, a queue that's still there after a restart, automatic playlists,
+and a heart in the notification.
+
+Home and Explore:
+- Home is made from what you play, like, save and follow: more from your artists, artists and
+  playlists like yours, and your genres. Until there's something to go on, it says so
+- YouTube Music's own rows (trending playlists, new songs, mixes) moved to Explore
+- Not interested: press and hold a suggestion to hide it, or everything by that artist, with Undo.
+  Radio leaves it out too, and Settings lists what's hidden
+
+Library:
+- Automatic playlists: Most played this month, Most played ever, and Liked, not played lately.
+  Each shows up once it has five songs. The monthly one starts from each song's last play
+
+Player:
+- The queue comes back after you close Pluck or restart the phone, at the same spot
+- A heart in the notification likes the song playing
+- An X on the mini player stops the music and closes it, with Undo
+- Drag the mini player up to open Now playing, which can no longer get stuck part way
+
+Everywhere:
+- Press and hold Pluck's icon for Search, Keep listening and Liked songs
+
 ## 0.1.5
 
 _Automatic release._
