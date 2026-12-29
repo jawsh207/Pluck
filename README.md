@@ -11,9 +11,9 @@ music: no vlogs, reactions or other plain-YouTube videos.
 
 ## Screenshots
 
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Explore"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="Search, with the mini player">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home, made from your own music"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Now playing"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="Library, with automatic playlists">
 
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Now playing"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Settings">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Most played this month"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Home in dark mode"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="200" alt="Search, with the mini player">
 
 Taken on an emulator by the Screenshots workflow (`.github/workflows/screenshots.yml`).
 
