@@ -65,6 +65,37 @@ data class PlayedSong(
     val playCount: Int,
 )
 
+/**
+ * One time a song was played, for lists of what's been played lately ([AutoPlaylist]); the song
+ * itself is in [PlayedSong], which only knows the total. Kept for about a year.
+ */
+@Entity(tableName = "plays", indices = [Index("playedAt")])
+data class Play(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val videoId: String,
+    val playedAt: Long,
+)
+
+/**
+ * Something the user doesn't want suggested ([NotInterested]): a song by its id, an artist by
+ * [artistKey], or an album or playlist by its address. [name] is what it's called, to list it in
+ * Settings.
+ */
+@Entity(tableName = "hidden")
+data class HiddenItem(
+    @PrimaryKey val key: String,
+    val kind: String,
+    val name: String,
+    val hiddenAt: Long,
+) {
+    /** The kinds of thing hidden. */
+    companion object {
+        const val SONG = "song"
+        const val ARTIST = "artist"
+        const val COLLECTION = "collection"
+    }
+}
+
 /** A playlist the user made in the app (not a YouTube playlist). */
 @Entity(tableName = "playlists")
 data class Playlist(

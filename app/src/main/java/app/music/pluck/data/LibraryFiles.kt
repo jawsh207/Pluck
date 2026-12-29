@@ -120,7 +120,7 @@ fun decodeLibrary(text: String): LibrarySnapshot? {
 }
 
 /** A song as JSON. */
-private fun encodeTrack(track: Track): JsonObject = buildJsonObject {
+fun encodeTrack(track: Track): JsonObject = buildJsonObject {
     put("id", track.id)
     put("title", track.title)
     put("artist", track.artist)
@@ -130,7 +130,7 @@ private fun encodeTrack(track: Track): JsonObject = buildJsonObject {
 }
 
 /** A song written by [encodeTrack], or null. */
-private fun decodeTrack(element: JsonElement): Track? {
+fun decodeTrack(element: JsonElement): Track? {
     val o = element as? JsonObject ?: return null
     val id = o.text("id") ?: return null
     return SongFields(id, o.text("title").orEmpty(), o.text("artist").orEmpty(), o.text("artistUrl"), o.text("artworkUrl"), o.number("durationSeconds") ?: -1).toTrack()

@@ -1,6 +1,6 @@
 package app.music.pluck.ui.components
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -32,17 +32,24 @@ private val CARD = 136.dp
 
 /**
  * A titled row of cards that scrolls sideways, as on YouTube Music's Home and Explore pages,
- * without music videos when Settings hides them.
+ * without music videos when Settings hides them. A row of suggestions ([suggested]) also leaves out
+ * what the user isn't interested in. A long press on a card opens its menu ([ItemMenuSheet]).
  */
 @Composable
-fun ShelfRow(title: String, items: List<MusicItem>, onOpen: (MusicItem) -> Unit) {
+fun ShelfRow(title: String, items: List<MusicItem>, suggested: Boolean = false, onOpen: (MusicItem) -> Unit) {
     // Music videos are left out when Settings hides them; a row left empty isn't shown.
     val showVideos = LocalShowVideos.current
-    val shown = if (showVideos) items else items.filterNot { it is Track && it.isVideo }
+    val hidden = LocalHidden.current
+    val shown = items.filterNot { (!showVideos && it is Track && it.isVideo) || (suggested && hidden.hides(it)) }
     if (shown.isEmpty()) return
     SectionHeader(title)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
-        items(shown, key = { it.url }) { item -> MusicCard(item, onClick = { onOpen(item) }) }
+        items(shown, key = { it.url }) { item ->
+            // Only songs have anything else to offer when they aren't suggestions.
+            val menu = LocalItemMenu.current
+            val onLongClick = if (suggested || item is Track) ({ menu(ItemMenuTarget(item, suggested)) }) else null
+            MusicCard(item, onLongClick, onClick = { onOpen(item) })
+        }
     }
 }
 
@@ -51,24 +58,25 @@ fun ShelfRow(title: String, items: List<MusicItem>, onOpen: (MusicItem) -> Unit)
  * a line saying what or whose it is under it.
  */
 @Composable
-fun MusicCard(item: MusicItem, onClick: () -> Unit) {
+fun MusicCard(item: MusicItem, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     when (item) {
-        is Track -> Card(item.artworkUrl, item.title, item.artist.ifBlank { null }, onClick = onClick)
+        is Track -> Card(item.artworkUrl, item.title, item.artist.ifBlank { null }, onLongClick = onLongClick, onClick = onClick)
         is CollectionSummary -> Card(
             item.artworkUrl,
             item.title,
             item.artist ?: stringResource(if (item.kind == CollectionKind.Album) R.string.album else R.string.playlist),
+            onLongClick = onLongClick,
             onClick = onClick,
         )
-        is ArtistSummary -> Card(item.pictureUrl, item.name, null, circle = true, onClick = onClick)
+        is ArtistSummary -> Card(item.pictureUrl, item.name, null, circle = true, onLongClick = onLongClick, onClick = onClick)
     }
 }
 
 /** A card: artwork (round, for artists, when [circle]) with a title and a line under it. */
 @Composable
-fun Card(artwork: String?, title: String, subtitle: String?, circle: Boolean = false, onClick: () -> Unit) {
+fun Card(artwork: String?, title: String, subtitle: String?, circle: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
-        Modifier.width(CARD + 16.dp).clickable(onClick = onClick).padding(8.dp),
+        Modifier.width(CARD + 16.dp).combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(8.dp),
         horizontalAlignment = if (circle) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Artwork(artwork, CARD, shape = if (circle) CircleShape else RoundedCornerShape(16.dp), person = circle)

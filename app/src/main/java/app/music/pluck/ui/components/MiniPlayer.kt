@@ -135,11 +135,11 @@ private fun Modifier.pullUp(pull: MiniPlayerPull): Modifier {
 /**
  * The bar at the bottom of every screen while something is queued: the song's artwork, title and
  * artist, play/pause, next and close, with a thin line showing how far in it is. Tapping it opens the
- * now-playing screen, and so does dragging it up, the screen following the finger ([pull]). Close stops
+ * now-playing screen, and so does dragging it up, the screen following the finger ([pull]). Close ([onClose]) stops
  * playback and empties the queue. Shows nothing with an empty queue.
  */
 @Composable
-fun MiniPlayer(onOpen: () -> Unit, pull: MiniPlayerPull, modifier: Modifier = Modifier) {
+fun MiniPlayer(onOpen: () -> Unit, onClose: () -> Unit, pull: MiniPlayerPull, modifier: Modifier = Modifier) {
     val state = LocalPlayerState.current ?: return
     val item = state.current ?: return
     val meta = item.mediaMetadata
@@ -185,7 +185,7 @@ fun MiniPlayer(onOpen: () -> Unit, pull: MiniPlayerPull, modifier: Modifier = Mo
                 IconButton(onClick = { state.player.seekToNextMediaItem() }, enabled = state.queue.size > 1) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.next))
                 }
-                IconButton(onClick = state::close) {
+                IconButton(onClick = onClose) {
                     Icon(Icons.Rounded.Close, stringResource(R.string.close))
                 }
             }

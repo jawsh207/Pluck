@@ -7,12 +7,28 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/** How long each play is kept, in milliseconds: a little over a year. */
+private const val KEEP_PLAYS_MS = 400L * 24 * 60 * 60_000
+
 /** Liked songs. */
 @Dao
 interface LikedDao {
     /** Liked songs, most recently liked first, updating as they change. */
     @Query("SELECT * FROM liked ORDER BY likedAt DESC")
     fun observe(): Flow<List<LikedSong>>
+
+    /**
+     * The songs liked before [before] and not played since, those left alone the longest first,
+     * updating as they change.
+     */
+    @Query(
+        """
+        SELECT l.* FROM liked l LEFT JOIN history h ON h.videoId = l.videoId
+        WHERE l.likedAt < :before AND (h.lastPlayedAt IS NULL OR h.lastPlayedAt < :before)
+        ORDER BY COALESCE(h.lastPlayedAt, 0), l.likedAt LIMIT :limit
+        """,
+    )
+    fun observeNeglected(before: Long, limit: Int): Flow<List<LikedSong>>
 
     /** The ids of every liked song, for hearts in lists. */
     @Query("SELECT videoId FROM liked")
@@ -37,6 +53,36 @@ interface HistoryDao {
     /** The most played songs, most played first, updating as they change. */
     @Query("SELECT * FROM history ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit")
     fun observeMostPlayed(limit: Int): Flow<List<PlayedSong>>
+
+    /** The songs played more than once, most played first, updating as they change. */
+    @Query("SELECT * FROM history WHERE playCount > 1 ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit")
+    fun observeFavourites(limit: Int): Flow<List<PlayedSong>>
+
+    /** The songs played most since [since], most played first, updating as they change. */
+    @Query(
+        """
+        SELECT h.* FROM plays p JOIN history h ON h.videoId = p.videoId
+        WHERE p.playedAt >= :since GROUP BY h.videoId
+        ORDER BY COUNT(*) DESC, h.lastPlayedAt DESC LIMIT :limit
+        """,
+    )
+    fun observeMostPlayedSince(since: Long, limit: Int): Flow<List<PlayedSong>>
+
+    /** Records one play. */
+    @Insert
+    suspend fun insertPlay(play: Play)
+
+    /** Forgets the plays before [before]. */
+    @Query("DELETE FROM plays WHERE playedAt < :before")
+    suspend fun forgetPlaysBefore(before: Long)
+
+    /** Forgets when one song was played. */
+    @Query("DELETE FROM plays WHERE videoId = :videoId")
+    suspend fun deletePlays(videoId: String)
+
+    /** Forgets when everything was played. */
+    @Query("DELETE FROM plays")
+    suspend fun clearPlays()
 
     /** One song's entry, or null if it was never played. */
     @Query("SELECT * FROM history WHERE videoId = :videoId")
@@ -70,7 +116,47 @@ interface HistoryDao {
                 playCount = count + 1,
             ),
         )
+        insertPlay(Play(videoId = song.videoId, playedAt = at))
+        forgetPlaysBefore(at - KEEP_PLAYS_MS)
     }
+
+    /** Takes a song out of the history, with every play of it. */
+    @Transaction
+    suspend fun forget(videoId: String) {
+        delete(videoId)
+        deletePlays(videoId)
+    }
+
+    /** Forgets everything played. */
+    @Transaction
+    suspend fun forgetAll() {
+        clear()
+        clearPlays()
+    }
+}
+
+/** What the user doesn't want suggested. */
+@Dao
+interface HiddenDao {
+    /** Everything hidden, latest first, updating as it changes. */
+    @Query("SELECT * FROM hidden ORDER BY hiddenAt DESC")
+    fun observe(): Flow<List<HiddenItem>>
+
+    /** Everything hidden, once. */
+    @Query("SELECT * FROM hidden")
+    suspend fun all(): List<HiddenItem>
+
+    /** Hides something. */
+    @Upsert
+    suspend fun upsert(item: HiddenItem)
+
+    /** Stops hiding one thing. */
+    @Query("DELETE FROM hidden WHERE `key` = :key")
+    suspend fun delete(key: String)
+
+    /** Stops hiding everything. */
+    @Query("DELETE FROM hidden")
+    suspend fun clear()
 }
 
 /** The user's own playlists. */

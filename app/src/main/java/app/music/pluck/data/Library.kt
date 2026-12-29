@@ -51,10 +51,25 @@ class Library(private val db: PluckDatabase) {
     suspend fun recordPlay(track: Track) = history.recordPlay(track.fields(), now())
 
     /** Takes one song out of the history. */
-    suspend fun forgetPlay(videoId: String) = history.delete(videoId)
+    suspend fun forgetPlay(videoId: String) = history.forget(videoId)
 
     /** Clears the history. */
-    suspend fun clearHistory() = history.clear()
+    suspend fun clearHistory() = history.forgetAll()
+
+    /** The songs of an automatic playlist, updating as the library changes. */
+    fun automatic(which: AutoPlaylist): Flow<List<Track>> {
+        val lately = now() - LATELY_MS
+        return when (which) {
+            AutoPlaylist.Month -> history.observeMostPlayedSince(lately, AUTO_SONGS).map { rows -> rows.map { it.fields().toTrack() } }
+            AutoPlaylist.AllTime -> history.observeFavourites(AUTO_SONGS).map { rows -> rows.map { it.fields().toTrack() } }
+            AutoPlaylist.Neglected -> liked.observeNeglected(lately, AUTO_SONGS).map { rows -> rows.map { it.fields().toTrack() } }
+        }
+    }
+
+    /** The automatic playlists with enough songs to be worth showing, and their songs. */
+    fun automaticPlaylists(): Flow<Map<AutoPlaylist, List<Track>>> = combine(AutoPlaylist.entries.map { automatic(it) }) { lists ->
+        AutoPlaylist.entries.zip(lists).filter { (_, songs) -> songs.size >= AUTO_FEWEST }.toMap()
+    }
 
     // Playlists
 

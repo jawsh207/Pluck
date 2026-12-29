@@ -127,7 +127,7 @@ fun LazyListScope.shelvesItems(state: ShelvesState, onOpen: (MusicItem) -> Unit,
     val shown = state.shelves
     val error = state.error
     when {
-        shown != null -> itemsIndexed(shown, key = { index, shelf -> "shelf:$index:${shelf.title}" }) { _, shelf -> ShelfRow(shelf.title, shelf.items, onOpen) }
+        shown != null -> itemsIndexed(shown, key = { index, shelf -> "shelf:$index:${shelf.title}" }) { _, shelf -> ShelfRow(shelf.title, shelf.items, suggested = true, onOpen) }
         error != null && alone -> item(key = "error") { ErrorState(error, { state.reload() }, Modifier.fillParentMaxSize()) }
         error != null -> item(key = "error") {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {

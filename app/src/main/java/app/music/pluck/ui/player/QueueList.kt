@@ -79,7 +79,7 @@ fun QueueList(state: PlayerState) {
                     .background(if (current || dragging) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
                     .clickable {
                         state.player.seekTo(entry.index, 0)
-                        state.player.play()
+                        state.play()
                     }
                     .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

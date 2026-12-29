@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.music.pluck.R
 import app.music.pluck.data.Download
 import app.music.pluck.data.DownloadState
+import app.music.pluck.data.HiddenSet
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -96,6 +97,9 @@ val LocalDownloads = staticCompositionLocalOf<Map<String, Download>> { emptyMap(
 
 /** Whether music videos are shown (Settings); lists leave them out when not. */
 val LocalShowVideos = staticCompositionLocalOf { true }
+
+/** What the user isn't interested in; rows of suggestions leave it out. */
+val LocalHidden = staticCompositionLocalOf { HiddenSet() }
 
 /** The ids of the songs the user has liked, for hearts and the Like menu item. */
 val LocalLikedIds = staticCompositionLocalOf<Set<String>> { emptySet() }

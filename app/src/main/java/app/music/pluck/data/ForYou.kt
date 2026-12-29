@@ -49,7 +49,8 @@ class ForYouTitles(
  * account, so they're put together here: songs from the radio of a few of the user's songs, more
  * from their top artists, artists like those and playlists they're in (both listed on the
  * artists' pages), playlists of the genres those suggest ([genresIn]), and songs like the user's
- * own playlists. Music they already have is left out where new music is the point.
+ * own playlists. Music they already have is left out where new music is the point, and anything
+ * they're not interested in ([HiddenSet]) everywhere.
  */
 class ForYou(private val source: MusicSource, private val titles: ForYouTitles) {
     /**
@@ -57,7 +58,7 @@ class ForYou(private val source: MusicSource, private val titles: ForYouTitles) 
      * nothing. A page that can't be fetched only costs its own rows; if nothing could be, this
      * throws why.
      */
-    suspend fun make(taste: Taste, playlists: List<OwnPlaylist>): List<Shelf> = coroutineScope {
+    suspend fun make(taste: Taste, playlists: List<OwnPlaylist>, hidden: HiddenSet = HiddenSet()): List<Shelf> = coroutineScope {
         // A few requests at a time, so YouTube Music isn't asked for everything at once.
         val gate = Semaphore(3)
         val failures = ConcurrentLinkedQueue<SourceException>()
@@ -76,9 +77,9 @@ class ForYou(private val source: MusicSource, private val titles: ForYouTitles) 
         } else {
             taste.saved.take(2).map { async { ask { source.collection(it.url).tracks.items }.orEmpty() } }.awaitAll().flatten()
         }
-        val songs = taste.songs + fromSaved
+        val songs = (taste.songs + fromSaved).filterNot(hidden::hides)
         val artists = (taste.artists + fromSaved.mapNotNull { song -> song.artistUrl?.let { TasteArtist(it, song.artist) } })
-            .distinctBy { artistKey(it.url) }
+            .distinctBy { artistKey(it.url) }.filterNot { hidden.hidesArtist(it.url) }
 
         val pages = artists.take(ARTISTS).map { async { ask { source.artist(it.url) } } }
         // Different ones each time, by different artists, from the songs that say the most.
@@ -90,26 +91,26 @@ class ForYou(private val source: MusicSource, private val titles: ForYouTitles) 
         val had = (songs + playlists.flatMap { it.songs }).mapTo(HashSet()) { it.id }
         val read = pages.awaitAll().filterNotNull()
         val known = artists.mapTo(HashSet()) { artistKey(it.url) }
-        val similar = inTurns(read.map { it.similar }).distinctBy { artistKey(it.url) }.filter { artistKey(it.url) !in known }
+        val similar = inTurns(read.map { it.similar }).distinctBy { artistKey(it.url) }.filter { artistKey(it.url) !in known && !hidden.hides(it) }
         val saved = taste.saved.mapTo(HashSet()) { it.url }
-        val featured = inTurns(read.map { it.playlists }).distinctBy { it.url }.filter { it.url !in saved }
+        val featured = inTurns(read.map { it.playlists }).distinctBy { it.url }.filter { it.url !in saved && !hidden.hides(it) }
         val inRow = featured.take(ROW).mapTo(HashSet()) { it.url }
         val genres = genresIn(featured.map { it.title }, GENRES).map { genre ->
             async {
                 val found = ask { source.search(genre, SearchFilter.Playlists).items }.orEmpty()
-                Shelf(titles.genre(genre), found.filterIsInstance<CollectionSummary>().filter { it.url !in inRow && it.url !in saved }.take(ROW))
+                Shelf(titles.genre(genre), found.filterIsInstance<CollectionSummary>().filter { it.url !in inRow && it.url !in saved && !hidden.hides(it) }.take(ROW))
             }
         }
         val more = read.map { page -> Shelf(titles.moreFrom(page.name), page.albums.ifEmpty { page.songs }.take(ROW)) }
 
         val rows = buildList {
-            add(Shelf(titles.songs, inTurns(mixes.awaitAll()).distinctBy { it.id }.filter { it.id !in had }.take(ROW)))
+            add(Shelf(titles.songs, inTurns(mixes.awaitAll()).distinctBy { it.id }.filter { it.id !in had && !hidden.hides(it) }.take(ROW)))
             addAll(more.take(1))
             add(Shelf(titles.artists, similar.take(ROW)))
             addAll(more.drop(1).take(1))
             add(Shelf(titles.playlists, featured.take(ROW)))
             addAll(genres.awaitAll())
-            like.awaitAll().forEach { (name, found) -> add(Shelf(titles.like(name), found.filter { it.id !in had }.take(ROW))) }
+            like.awaitAll().forEach { (name, found) -> add(Shelf(titles.like(name), found.filter { it.id !in had && !hidden.hides(it) }.take(ROW))) }
             addAll(more.drop(2).take(1))
         }.filter { it.items.isNotEmpty() }
         if (rows.isEmpty()) failures.firstOrNull()?.let { throw it }

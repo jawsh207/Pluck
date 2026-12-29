@@ -132,7 +132,7 @@ fun HistoryScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable 
  * plays the list from it. [extraMenu] adds items to each song's menu.
  */
 @Composable
-private fun SongListScreen(
+fun SongListScreen(
     title: String,
     songs: Flow<List<Track>>,
     emptyIcon: ImageVector,

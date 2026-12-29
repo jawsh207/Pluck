@@ -1,5 +1,6 @@
 package app.music.pluck.ui
 
+import app.music.pluck.data.AutoPlaylist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -18,6 +19,7 @@ class NavigationTest {
             Screen.Downloads,
             Screen.Equalizer,
             Screen.MyPlaylist(42),
+            Screen.Automatic(AutoPlaylist.Neglected),
         )
         screens.forEach { assertEquals(it, decodeScreen(it.encode())) }
     }
@@ -25,5 +27,6 @@ class NavigationTest {
     @Test fun unknownTextIsDropped() {
         assertNull(decodeScreen("video|abc"))
         assertNull(decodeScreen("collection"))
+        assertNull(decodeScreen("automatic|Gone"))
     }
 }

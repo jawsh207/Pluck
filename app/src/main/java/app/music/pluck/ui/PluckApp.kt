@@ -70,8 +70,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import app.music.pluck.LocalIncomingShortcut
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.Shortcut
 import app.music.pluck.data.ForYou
 import app.music.pluck.data.ForYouTitles
 import app.music.pluck.data.Library
@@ -84,9 +87,14 @@ import app.music.pluck.player.LocalPlayerState
 import app.music.pluck.player.PlayerState
 import app.music.pluck.player.rememberPlayer
 import app.music.pluck.player.rememberPlayerState
+import app.music.pluck.player.savedQueueOf
 import app.music.pluck.ui.artist.ArtistScreen
 import app.music.pluck.ui.collection.CollectionScreen
 import app.music.pluck.ui.components.BottomBar
+import app.music.pluck.ui.components.ItemMenuSheet
+import app.music.pluck.ui.components.ItemMenuTarget
+import app.music.pluck.ui.components.LocalHidden
+import app.music.pluck.ui.components.LocalItemMenu
 import app.music.pluck.ui.components.LocalLikedIds
 import app.music.pluck.ui.components.LocalScrollToTop
 import app.music.pluck.ui.components.LocalTrackActions
@@ -105,6 +113,7 @@ import app.music.pluck.ui.explore.explorePage
 import app.music.pluck.ui.home.HomeTab
 import app.music.pluck.ui.home.ShelvesState
 import app.music.pluck.ui.library.AddToPlaylistSheet
+import app.music.pluck.ui.library.AutoPlaylistScreen
 import app.music.pluck.ui.library.HistoryScreen
 import app.music.pluck.ui.library.LibraryTab
 import app.music.pluck.ui.library.LikedScreen
@@ -165,6 +174,9 @@ fun PluckApp() {
     val playerState = rememberPlayerState(player)
     val likedIds by remember { library.likedIds() }.collectAsState(initial = emptySet())
     var addingToPlaylist by remember { mutableStateOf<Track?>(null) }
+    // The card whose menu is open, from a long press on it.
+    var itemMenu by remember { mutableStateOf<ItemMenuTarget?>(null) }
+    val hidden by app.notInterested.hidden.collectAsState()
     // Home's rows (made from the user's music) and Explore's (YouTube Music's own), kept while the
     // app runs so switching tabs or screens doesn't reload them, and on the phone so the next
     // launch shows them at once.
@@ -180,7 +192,7 @@ fun PluckApp() {
                 genre = { context.getString(R.string.for_you_genre, it) },
             ),
         )
-        ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5)) }, scope, freshFor = 3 * 60 * 60_000L)
+        ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5), app.notInterested.current()) }, scope, freshFor = 3 * 60 * 60_000L)
     }
     val exploreShelves = remember { ShelvesState("explore-page", app.shelfCache, { explorePage(app.source) }, scope, freshFor = 30 * 60_000L) }
     val notConnected = stringResource(R.string.player_not_ready)
@@ -249,7 +261,41 @@ fun PluckApp() {
             override fun interrupted() = pull.expand()
         }
     }
-    val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = openNowPlaying, pull = miniPull) }
+    val playerClosed = stringResource(R.string.player_closed)
+    val undo = stringResource(R.string.undo)
+    // Closes the player, with Undo bringing the queue back where it was.
+    val closePlayer: () -> Unit = {
+        playerState?.let { state ->
+            val queue = savedQueueOf(state.player)
+            val playing = state.playWhenReady
+            state.close()
+            if (queue != null) messenger.show(playerClosed, undo) { app.reopenQueue?.invoke(queue, playing) }
+        }
+    }
+    val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = openNowPlaying, onClose = closePlayer, pull = miniPull) }
+
+    // An icon shortcut the app was opened with. Keep listening waits for the player to connect.
+    val incoming = LocalIncomingShortcut.current
+    val shortcut by incoming.collectAsState()
+    val nothingToResume = stringResource(R.string.resume_nothing)
+    LaunchedEffect(shortcut, playerState) {
+        when (shortcut) {
+            Shortcut.Search -> open(Screen.Search)
+            Shortcut.Liked -> open(Screen.Liked)
+            Shortcut.Resume -> {
+                val state = playerState ?: return@LaunchedEffect
+                if (state.player.mediaItemCount == 0) {
+                    messenger.show(nothingToResume)
+                } else {
+                    val stopped = !state.player.playWhenReady || state.player.playerError != null || state.player.playbackState == Player.STATE_ENDED
+                    if (stopped) state.togglePlay()
+                    openNowPlaying()
+                }
+            }
+            null -> return@LaunchedEffect
+        }
+        incoming.value = null
+    }
 
     // What each kind of screen shows.
     val screenContent: @Composable (Screen) -> Unit = { screen ->
@@ -281,6 +327,7 @@ fun PluckApp() {
             Screen.NowPlaying -> NowPlayingScreen(pull, onBack = closeNowPlaying, onOpenArtist = { open(Screen.Artist(it)) })
             Screen.Liked -> LikedScreen(library, onBack = back, miniPlayer = miniPlayer)
             Screen.History -> HistoryScreen(library, onBack = back, miniPlayer = miniPlayer)
+            is Screen.Automatic -> AutoPlaylistScreen(screen.which, library, onBack = back, miniPlayer = miniPlayer)
             is Screen.MyPlaylist -> MyPlaylistScreen(screen.id, library, onBack = back, miniPlayer = miniPlayer)
         }
     }
@@ -294,6 +341,8 @@ fun PluckApp() {
         LocalDownloads provides downloaded,
         LocalShowVideos provides app.showVideos.value,
         LocalMiniPlayerSpot provides miniPlayerSpot,
+        LocalHidden provides hidden,
+        LocalItemMenu provides { itemMenu = it },
     ) {
         Box(Modifier.fillMaxSize()) {
             // Now playing is drawn over the screen it was opened from, which stays underneath.
@@ -344,6 +393,7 @@ fun PluckApp() {
             val raise = if (stack.last() != Screen.Home && miniPlayerSpot.bounds != null && !overlay) 80.dp else 0.dp
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = raise).padding(16.dp))
         }
+        itemMenu?.let { ItemMenuSheet(it, app, onDismiss = { itemMenu = null }) }
         addingToPlaylist?.let { track ->
             AddToPlaylistSheet(library, track, onDismiss = { addingToPlaylist = null })
         }
@@ -434,6 +484,7 @@ private fun Home(
                         onOpenLiked = { onOpen(Screen.Liked) },
                         onOpenHistory = { onOpen(Screen.History) },
                         onOpenDownloads = { onOpen(Screen.Downloads) },
+                        onOpenAutomatic = { onOpen(Screen.Automatic(it)) },
                         onOpenPlaylist = { onOpen(Screen.MyPlaylist(it)) },
                         onOpenCollection = { onOpen(Screen.Collection(it)) },
                         onOpenArtist = { onOpen(Screen.Artist(it)) },

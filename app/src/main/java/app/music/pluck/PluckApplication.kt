@@ -9,6 +9,7 @@ import app.music.pluck.data.AudioMemory
 import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
 import app.music.pluck.data.PlaybackLog
+import app.music.pluck.data.NotInterested
 import app.music.pluck.data.PluckDatabase
 import app.music.pluck.data.ShelfCache
 import app.music.pluck.extract.CachingMusicSource
@@ -17,6 +18,8 @@ import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NewPipeMusicSource
 import app.music.pluck.player.AudioEffects
 import app.music.pluck.player.PlayerPrefs
+import app.music.pluck.player.QueueMemory
+import app.music.pluck.player.SavedQueue
 import app.music.pluck.player.SleepTimer
 import java.io.File
 import java.util.Locale
@@ -31,7 +34,7 @@ private const val SONG_CACHE_BYTES = 512L * 1024 * 1024
 /**
  * Holds the app's long-lived pieces, made the first time they're needed: the HTTP client, the
  * [source] that reads YouTube Music, the user's [library], the song cache and downloads, the
- * sound effects and the sleep timer. Screens and the playback service reach them through
+ * sound effects and the sleep timer. Starting the app also offers the icon's shortcuts. Screens and the playback service reach them through
  * [Application], so there's one of each however many are running.
  */
 class PluckApplication : Application() {
@@ -57,8 +60,16 @@ class PluckApplication : Application() {
     /** The player's choices from Settings. */
     val playerPrefs: PlayerPrefs by lazy { PlayerPrefs(this) }
 
+    private val database: PluckDatabase by lazy { PluckDatabase.open(this) }
+
     /** The user's library (liked songs, playlists, history and more), kept in pluck.db. */
-    val library: Library by lazy { Library(PluckDatabase.open(this)) }
+    val library: Library by lazy { Library(database) }
+
+    /** What the user doesn't want suggested. */
+    val notInterested: NotInterested by lazy { NotInterested(database.hidden(), appScope) }
+
+    /** The queue as last left, for the next start. */
+    val queueMemory: QueueMemory by lazy { QueueMemory(this, appScope) }
 
     /**
      * Played songs' audio, kept in the cache folder (up to [SONG_CACHE_BYTES]) so playing one
@@ -93,4 +104,12 @@ class PluckApplication : Application() {
 
     /** The playback service's player while it runs (for the widget), or null. */
     @Volatile var servicePlayer: ExoPlayer? = null
+
+    /** Puts a queue the user just closed back, playing if [play]; set by the playback service while it runs. */
+    @Volatile var reopenQueue: ((queue: SavedQueue, play: Boolean) -> Unit)? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        Shortcut.offer(this)
+    }
 }

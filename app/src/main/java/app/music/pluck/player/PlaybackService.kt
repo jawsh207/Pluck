@@ -3,6 +3,7 @@ package app.music.pluck.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -15,14 +16,18 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import app.music.pluck.MainActivity
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.data.AutoPlaylist
 import app.music.pluck.data.DownloadState
 import app.music.pluck.data.describeError
 import app.music.pluck.data.toTrack
@@ -30,6 +35,7 @@ import app.music.pluck.extract.PlayableAudio
 import app.music.pluck.extract.SourceException
 import app.music.pluck.extract.Track
 import app.music.pluck.extract.videoUrlOf
+import app.music.pluck.ui.library.label
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -65,13 +71,17 @@ private const val MAX_SKIPS = 3
 /** After a reload, the same song isn't reloaded again for this long, so a real outage doesn't loop. */
 private const val RELOAD_GAP_MS = 120_000L
 
+/** How often the place in the song is saved while it plays. */
+private const val SAVE_PLACE_MS = 10_000L
+
 /**
  * Plays music, on screen or in the background. Running as a media session service is what lets
  * playback carry on with the screen off or the app in the background, with controls in the
  * notification, on the lock screen and on headphones and watches; Android shows the
  * notification by itself while something plays. The app's screens control it through a
  * MediaController (see rememberPlayer). It's a media library service, so Android Auto can browse
- * the library (Liked songs, Recently played, Downloads, your playlists) and play from it.
+ * the library (Liked songs, Recently played, Downloads, your playlists) and play from it. The
+ * notification also has a heart for the song playing.
  *
  * Where each song's audio comes from:
  * - a downloaded song plays from its file;
@@ -93,7 +103,9 @@ private const val RELOAD_GAP_MS = 120_000L
  * - as the last song in the queue starts, radio for it is added after it, so music keeps going,
  *   unless a repeat mode is on or radio is off in Settings (music videos left out if Settings
  *   hides them);
- * - each song that starts is recorded in the library's history, unless that's off in Settings.
+ * - each song that starts is recorded in the library's history, unless that's off in Settings;
+ * - the queue and the place in it are saved as they change ([QueueMemory]) and put back, paused,
+ *   when the service starts, so closing the app or restarting the phone doesn't lose them.
  *
  * And the sound: the equalizer and volume levelling ([AudioEffects]) are attached to the player,
  * each song's volume evened out from its loudness; the sleep timer ([SleepTimer]) pauses it; and
@@ -115,6 +127,10 @@ class PlaybackService : MediaLibraryService() {
     private var radioSeed: String? = null
     private var artworkJob: Job? = null
     private var failedInARow = 0
+    private var likedIds: Set<String> = emptySet()
+
+    /** The song a queue was just put back at: it starting isn't it being played again. */
+    private var putBackAt: String? = null
     private lateinit var app: PluckApplication
 
     override fun onCreate() {
@@ -163,6 +179,54 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, Callback())
             .setSessionActivity(open)
             .build()
+        // Paused and not loading anything, so it shows no notification until it's played.
+        app.queueMemory.read()?.let { putBack(player, it) }
+        app.reopenQueue = { queue, play ->
+            // Something else may have been started since it was closed.
+            if (player.mediaItemCount == 0) {
+                putBack(player, queue)
+                if (play) {
+                    player.prepare()
+                    player.play()
+                }
+            }
+        }
+        scope.launch {
+            app.library.likedIds().collect {
+                likedIds = it
+                showHeart()
+            }
+        }
+        scope.launch {
+            while (true) {
+                delay(SAVE_PLACE_MS)
+                if (player.isPlaying) savePlace(player)
+            }
+        }
+    }
+
+    /** Queues [queue] where it was, paused, without counting its song as played again. */
+    private fun putBack(player: ExoPlayer, queue: SavedQueue) {
+        putBackAt = queue.tracks.getOrNull(queue.index)?.id
+        player.putBack(queue)
+    }
+
+    /** Saves which song the queue is at and how far in. */
+    private fun savePlace(player: Player) {
+        val item = player.currentMediaItem ?: return
+        app.queueMemory.writePlace(player.currentMediaItemIndex, item.mediaId, placeIn(player))
+    }
+
+    /** Shows the heart in the notification, filled when the song playing is liked. */
+    private fun showHeart() {
+        val session = session ?: return
+        val id = session.player.currentMediaItem?.mediaId
+        val liked = id != null && id in likedIds
+        val heart = CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(getString(if (liked) R.string.unlike else R.string.like))
+            .setSessionCommand(LIKE_COMMAND)
+            .build()
+        session.setMediaButtonPreferences(if (id == null) ImmutableList.of() else ImmutableList.of(heart))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -175,6 +239,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         scope.cancel()
+        session?.player?.let(::savePlace)
+        app.reopenQueue = null
         app.effects.release()
         app.servicePlayer = null
         app.sleepTimer.player = null
@@ -322,16 +388,30 @@ class PlaybackService : MediaLibraryService() {
             // After an error the player stops; moving to another song should play it, not sit there.
             if (mediaItem != null && player.playbackState == Player.STATE_IDLE && player.playerError != null) player.prepare()
             // Each song that starts (or starts again) counts as played, for Recently played.
-            if (mediaItem != null && app.playerPrefs.keepHistory) {
+            // One only put back in the queue was counted when it was first played.
+            val putBack = mediaItem != null && mediaItem.mediaId == putBackAt
+            putBackAt = null
+            if (mediaItem != null && !putBack && app.playerPrefs.keepHistory) {
                 val track = mediaItem.toTrack()
                 scope.launch { app.library.recordPlay(track) }
             }
             applyLevel()
             updateWidget(player)
+            showHeart()
+            savePlace(player)
             topUpWithRadio()
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) = updateWidget(player)
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateWidget(player)
+            if (!isPlaying) savePlace(player)
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = savePlace(player)
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = app.queueMemory.write(savedQueueOf(player))
+
+        override fun onRepeatModeChanged(repeatMode: Int) = app.queueMemory.write(savedQueueOf(player))
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // The sleep timer's "end of song" paused the music.
@@ -343,7 +423,9 @@ class PlaybackService : MediaLibraryService() {
         override fun onAudioSessionIdChanged(audioSessionId: Int) = app.effects.attach(audioSessionId)
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) topUpWithRadio()
+            if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            app.queueMemory.write(savedQueueOf(player))
+            topUpWithRadio()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -396,7 +478,8 @@ class PlaybackService : MediaLibraryService() {
                     return@launch
                 }
                 val queued = (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
-                val wanted = if (app.playerPrefs.showVideos) radio else radio.filterNot { it.isVideo }
+                val hidden = app.notInterested.current()
+                val wanted = radio.filterNot { hidden.hides(it) || (it.isVideo && !app.playerPrefs.showVideos) }
                 player.addMediaItems(radioAdditions(queued, wanted).map(::mediaItemFor))
             }
         }
@@ -408,10 +491,31 @@ class PlaybackService : MediaLibraryService() {
      * put back from the video id; the audio itself is looked up later.
      *
      * The library's tree: the root holds Liked songs, Recently played, Downloads and Playlists;
-     * Playlists holds each of the user's playlists; each list holds its songs. A song picked
-     * from a list plays the whole list from it.
+     * Playlists holds the automatic playlists and each of the user's own; each list holds its
+     * songs. A song picked from a list plays the whole list from it.
      */
     private inner class Callback : MediaLibrarySession.Callback {
+        /** The system's own controls (and this app) may also like the song playing. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            if (!controller.isTrusted && controller.packageName != packageName) return super.onConnect(session, controller)
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(LIKE_COMMAND).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != LIKE_COMMAND.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+            // The heart itself changes when the library says the like is saved.
+            session.player.currentMediaItem?.toTrack()?.let { track ->
+                app.appScope.launch { app.library.setLiked(track, track.id !in likedIds) }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -469,7 +573,8 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later {
             val children: List<MediaItem> = when (parentId) {
                 ROOT -> rootFolders()
-                PLAYLISTS -> app.library.playlists().first().map { folder("$PLAYLIST${it.id}", it.name) }
+                PLAYLISTS -> app.library.automaticPlaylists().first().keys.map { folder("$AUTO${it.name}", getString(it.label)) } +
+                    app.library.playlists().first().map { folder("$PLAYLIST${it.id}", it.name) }
                 else -> tracksIn(parentId).map { playable(parentId, it) }
             }
             val from = (page * pageSize).coerceIn(0, children.size)
@@ -492,6 +597,8 @@ class PlaybackService : MediaLibraryService() {
             parent == DOWNLOADS -> app.downloads.all.value.values.filter { it.state == DownloadState.Done }.map { it.track }
             parent.startsWith(PLAYLIST) -> parent.removePrefix(PLAYLIST).toLongOrNull()
                 ?.let { id -> app.library.playlistSongs(id).first().map { it.toTrack() } }.orEmpty()
+            parent.startsWith(AUTO) -> AutoPlaylist.entries.firstOrNull { it.name == parent.removePrefix(AUTO) }
+                ?.let { app.library.automatic(it).first() }.orEmpty()
             else -> emptyList()
         }
 
@@ -522,7 +629,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** The library's folder ids, for Android Auto. */
+    /** The library's folder ids, for Android Auto, and the heart's command. */
     private companion object {
         const val TAG = "PluckPlayer"
         const val ROOT = "root"
@@ -531,6 +638,10 @@ class PlaybackService : MediaLibraryService() {
         const val DOWNLOADS = "downloads"
         const val PLAYLISTS = "playlists"
         const val PLAYLIST = "playlist:"
+        const val AUTO = "auto:"
+
+        /** The notification's heart: likes the song playing, or takes the like back. */
+        val LIKE_COMMAND = SessionCommand("app.music.pluck.LIKE", Bundle.EMPTY)
 
         /** The song's video id from a browsed item's id ("liked|<id>") or a plain one. */
         fun songIdOf(mediaId: String): String = mediaId.substringAfter('|')

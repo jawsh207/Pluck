@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.toMutableStateList
+import app.music.pluck.data.AutoPlaylist
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -43,6 +44,9 @@ sealed interface Screen {
 
     /** One of the user's own playlists, by its id in the library. */
     data class MyPlaylist(val id: Long) : Screen
+
+    /** One of the playlists Pluck keeps by itself. */
+    data class Automatic(val which: AutoPlaylist) : Screen
 }
 
 /**
@@ -62,6 +66,7 @@ fun Screen.encode(): String = when (this) {
     Screen.Downloads -> "downloads"
     Screen.Equalizer -> "equalizer"
     is Screen.MyPlaylist -> "myplaylist|$id"
+    is Screen.Automatic -> "automatic|${which.name}"
     // Encoded, so an address can't contain the "|" that separates the parts.
     is Screen.Collection -> "collection|" + URLEncoder.encode(url, "UTF-8")
     is Screen.Artist -> "artist|" + URLEncoder.encode(url, "UTF-8")
@@ -80,6 +85,7 @@ fun decodeScreen(text: String): Screen? {
         "downloads" -> Screen.Downloads
         "equalizer" -> Screen.Equalizer
         "myplaylist" -> parts.getOrNull(1)?.toLongOrNull()?.let { Screen.MyPlaylist(it) }
+        "automatic" -> AutoPlaylist.entries.firstOrNull { it.name == parts.getOrNull(1) }?.let { Screen.Automatic(it) }
         "collection" -> parts.getOrNull(1)?.let { Screen.Collection(URLDecoder.decode(it, "UTF-8")) }
         "artist" -> parts.getOrNull(1)?.let { Screen.Artist(URLDecoder.decode(it, "UTF-8")) }
         else -> null

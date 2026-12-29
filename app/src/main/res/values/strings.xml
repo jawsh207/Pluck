@@ -220,4 +220,32 @@
     <string name="settings_playback_log_copied">Playback log copied</string>
     <string name="settings_playback_log_clear">Clear</string>
     <string name="copy">Copy</string>
+
+    <!-- Shortcuts, closing the player, a card's menu and Not interested -->
+    <string name="search">Search</string>
+    <string name="shortcut_resume">Keep listening</string>
+    <string name="resume_nothing">Nothing to carry on with yet</string>
+    <string name="player_closed">Player closed</string>
+    <string name="undo">Undo</string>
+    <string name="not_interested">Not interested</string>
+    <string name="not_interested_artist">Don\'t suggest %1$s</string>
+    <string name="hidden_message">%1$s won\'t be suggested</string>
+    <string name="hidden_kind_song">Song</string>
+    <string name="hidden_kind_collection">Album or playlist</string>
+    <string name="hidden_show_again">Suggest again</string>
+    <string name="settings_hidden">Not interested</string>
+    <string name="settings_hidden_none">Nothing is hidden. Press and hold a suggestion to hide it.</string>
+    <string name="settings_hidden_all">Suggest all again</string>
+    <plurals name="settings_hidden_count">
+        <item quantity="one">%1$d hidden from suggestions</item>
+        <item quantity="other">%1$d hidden from suggestions</item>
+    </plurals>
+
+    <!-- Automatic playlists -->
+    <string name="auto_playlists">Automatic playlists</string>
+    <string name="auto_month">Most played this month</string>
+    <string name="auto_all_time">Most played ever</string>
+    <string name="auto_neglected">Liked, not played lately</string>
+    <string name="auto_empty_title">Nothing here right now</string>
+    <string name="auto_empty_body">Pluck fills this in as you play and like songs.</string>
 </resources>

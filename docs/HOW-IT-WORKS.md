@@ -38,8 +38,9 @@ between, and tapping the open tab again takes it back to the top
 | Home | The search bar (with the Settings gear) above the Home, Explore and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
 | Home tab | Your Listen again, On repeat, albums and artists, then rows made from your music | `ui/home/HomeTab.kt`, `ui/home/ShelvesState.kt`, `data/ForYou.kt`, `data/Taste.kt` |
 | Explore tab | YouTube Music's new releases, charts, trending and mixes | `ui/explore/ExploreTab.kt` |
-| Library tab | Liked songs, Recently played, playlists, saved albums, followed artists | `ui/library/LibraryTab.kt` |
+| Library tab | Liked songs, Recently played, automatic playlists, playlists, saved albums, followed artists | `ui/library/LibraryTab.kt` |
 | Liked songs, Recently played | The songs, with Play and Shuffle | `ui/library/SongListScreen.kt` |
+| Automatic playlists | Songs Pluck picks from what's played and liked | `ui/library/AutoPlaylists.kt`, `data/AutoPlaylist.kt` |
 | Settings | Save data, radio, history, and About | `ui/settings/SettingsScreen.kt`, `player/PlayerPrefs.kt` |
 | One of your playlists | Its songs, which can be moved or removed; rename or delete it | `ui/library/MyPlaylistScreen.kt` |
 | Search | Suggestions while typing, then results with filters | `ui/search/SearchScreen.kt`, `ui/search/SearchState.kt` |
@@ -49,7 +50,16 @@ between, and tapping the open tab again takes it back to the top
 
 Under every screen except Now playing sits the **mini player** (`ui/components/MiniPlayer.kt`)
 while something is queued: artwork, title, artist, play/pause, next and close, with a thin
-progress line. Close stops playback and empties the queue. Tapping it opens Now playing, and so does dragging it up.
+progress line. Close stops playback and empties the queue, with a message whose
+Undo puts it back where it was. Tapping it opens Now playing, and so does dragging it up.
+
+A long press on a card (`ui/components/ItemMenu.kt`) offers a song's menu, and for a suggestion
+Not interested, which hides that song, album, playlist or artist, or everything by a song's artist
+(`data/NotInterested.kt`). What's hidden is left out of Home's and Explore's rows and of radio, but
+still shows in searches, on artists' pages and in the library. Settings lists it, to undo any.
+
+A long press on the app's icon offers Search, Keep listening (plays the queue from where it was)
+and Liked songs (`Shortcuts.kt`).
 
 Messages at the bottom of the screen (such as "Added to queue") come from `ui/Messages.kt`.
 
@@ -125,7 +135,12 @@ going online first.
   (`ui/library/PlaylistDialogs.kt`). A playlist's songs can be moved to the top, up, down or to
   the bottom, or taken out; the playlist can be renamed or deleted. This works as in Siphon.
 - **Recently played:** each song that starts playing is recorded, with how many times it's been
-  played (used for On repeat on Home). Songs can be taken out, or the history cleared.
+  played (used for On repeat on Home) and, for about a year, when. Songs can be taken out, or the
+  history cleared.
+- **Automatic playlists** (`data/AutoPlaylist.kt`): Most played this month (the last 30 days),
+  Most played ever, and Liked, not played lately (not in the last 30 days). They're worked out
+  from the history and liked songs each time they're shown, up to 50 songs each, and are listed
+  once they have five.
 - **Saved albums and playlists, followed artists:** the bookmark on an album or playlist's page,
   and Follow on an artist's.
 - **Past searches:** shown under the search field (all of them when it's empty), each with a
@@ -149,7 +164,9 @@ each version is kept in `app/schemas`.
 Playback runs in `player/PlaybackService.kt`, a media session service: it keeps playing with the
 screen off or the app in the background, with controls in the notification, on the lock screen
 and on headphones and watches. Android Auto connects to it too: it offers a tree of Liked songs,
-Recently played, Downloads and your playlists to browse, and playing one queues the whole list.
+Recently played, Downloads and playlists (automatic ones and yours) to browse, and playing one
+queues the whole list. The notification has a heart that likes the song playing, and follows
+likes made in the app.
 The home-screen widget (`player/PlayerWidget.kt`) shows what's playing and sends previous,
 play/pause and next to it. The screens talk to it through a connection (`player/PlayerConnection.kt`) and
 follow it through `player/PlayerState.kt`, which also has the queue actions (play a list, play
@@ -199,6 +216,12 @@ following the finger. It can be caught on the way, and always ends up at one or 
 
 Music videos are marked as such when YouTube says so, and Settings can hide them from search,
 shelves and radio.
+
+The queue is kept on the phone (`player/QueueMemory.kt`): its songs, shuffled order and repeat mode
+in a file written when they change, and the song and position in it every ten seconds while
+playing and whenever it pauses or skips. When the service starts, the queue is put back paused at
+that spot, without loading anything until it's played. Emptying it (the mini player's Close)
+forgets it.
 
 The service also keeps the queue going:
 

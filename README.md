@@ -54,7 +54,15 @@ Early. Done so far:
 - **Playback:** background play with notification, lock-screen and headphone controls; a mini
   player at the bottom of every screen; a full now-playing screen with seek bar, shuffle,
   repeat and the queue (jump to a song, drag it to a new place, or remove it). Dragging Now
-  playing down shrinks it back into the mini player; dragging the mini player up opens it.
+  playing down shrinks it back into the mini player; dragging the mini player up opens it. The
+  notification has a heart for the song playing.
+- **The queue stays:** close the app or restart the phone and the queue is there again, at the
+  same spot in the same song. Closing the mini player with its X offers Undo.
+- **Automatic playlists** in Library, kept from what you play and like: Most played this month,
+  Most played ever, and Liked, not played lately.
+- **Not interested:** press and hold a suggestion on Home or Explore to hide it, or everything by
+  that artist, from suggestions and radio. Settings lists what's hidden.
+- **Icon shortcuts:** press and hold Pluck's icon for Search, Keep listening and Liked songs.
 - **Synced lyrics** from LRCLIB, following the song as it plays (plain lyrics when there are no
   timings).
 - **Sleep timer:** after some minutes, or at the end of the song.

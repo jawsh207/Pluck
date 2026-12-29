@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
+import app.music.pluck.data.AutoPlaylist
 import app.music.pluck.data.DownloadState
 import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
@@ -53,7 +54,8 @@ import app.music.pluck.ui.components.rememberTopListState
 import kotlinx.coroutines.launch
 
 /**
- * The Library tab: Liked songs, Recently played and Downloads at the top, then the user's own
+ * The Library tab: Liked songs, Recently played and Downloads at the top, then the playlists Pluck
+ * keeps by itself (once there's enough in them), then the user's own
  * playlists (with New playlist, and Import for bringing in a YouTube playlist by its link), saved
  * albums and playlists, and followed artists. Everything here is kept
  * on the phone. Tap the tab again to go back to the top.
@@ -66,6 +68,7 @@ fun LibraryTab(
     onOpenLiked: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenAutomatic: (AutoPlaylist) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -73,6 +76,7 @@ fun LibraryTab(
 ) {
     val scope = rememberCoroutineScope()
     val liked by remember { library.likedSongs() }.collectAsState(initial = emptyList())
+    val automatic by remember { library.automaticPlaylists() }.collectAsState(initial = emptyMap())
     val playlists by remember { library.playlists() }.collectAsState(initial = emptyList())
     val collections by remember { library.savedCollections() }.collectAsState(initial = emptyList())
     val artists by remember { library.followedArtists() }.collectAsState(initial = emptyList())
@@ -104,6 +108,13 @@ fun LibraryTab(
                 ).joinToString(" · "),
                 onOpenDownloads,
             )
+        }
+
+        if (automatic.isNotEmpty()) {
+            item(key = "automatic") { SectionHeader(stringResource(R.string.auto_playlists)) }
+            items(automatic.entries.toList(), key = { "auto:${it.key.name}" }) { (which, songs) ->
+                ShortcutRow(which.icon, stringResource(which.label), pluralStringResource(R.plurals.song_count, songs.size, songs.size.toString())) { onOpenAutomatic(which) }
+            }
         }
 
         item(key = "playlists") {
@@ -177,7 +188,7 @@ fun LibraryTab(
     }
 }
 
-/** Liked songs or Recently played: an icon in a coloured square, a title and a count. */
+/** Liked songs, Recently played or an automatic playlist: an icon in a coloured square, a title and a count. */
 @Composable
 private fun ShortcutRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
     LibraryRow(

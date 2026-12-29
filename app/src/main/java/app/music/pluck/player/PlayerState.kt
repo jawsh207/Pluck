@@ -123,8 +123,14 @@ class PlayerState(val player: Player) : Player.Listener {
                 player.play()
             }
             player.playWhenReady -> player.pause()
-            else -> player.play()
+            else -> play()
         }
+    }
+
+    /** Plays, loading the song first if the queue was only put back (after a restart). */
+    fun play() {
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
     }
 
     /** Stops playback and empties the queue, so the mini player goes away. */
