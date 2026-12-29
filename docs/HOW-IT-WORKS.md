@@ -49,7 +49,7 @@ between, and tapping the open tab again takes it back to the top
 
 Under every screen except Now playing sits the **mini player** (`ui/components/MiniPlayer.kt`)
 while something is queued: artwork, title, artist, play/pause and next, with a thin progress
-line. Tapping it opens Now playing.
+line. Tapping it opens Now playing, and so does dragging it up.
 
 Messages at the bottom of the screen (such as "Added to queue") come from `ui/Messages.kt`.
 
@@ -181,7 +181,9 @@ sleep timer (`player/SleepTimer.kt`) pauses after some minutes or at the end of 
 Lyrics come from LRCLIB (`extract/Lyrics.kt`), a free, open collection with timings; the lyrics
 view (`ui/player/LyricsView.kt`) follows the song's position. Queue songs can be dragged to a new
 place (`ui/player/QueueList.kt`). Dragging Now playing down shrinks it towards the mini player's
-artwork, and letting go there closes it.
+artwork, and letting go there closes it; dragging the mini player up does the reverse, Now playing
+following the finger. It can be caught on the way, and always ends up at one or the other
+(`ui/ScreenPull.kt`).
 
 Music videos are marked as such when YouTube says so, and Settings can hide them from search,
 shelves and radio.

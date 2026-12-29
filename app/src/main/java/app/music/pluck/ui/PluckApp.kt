@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -94,6 +95,7 @@ import app.music.pluck.ui.components.MiniPlayerSpot
 import app.music.pluck.ui.library.DownloadsScreen
 import app.music.pluck.ui.settings.EqualizerScreen
 import app.music.pluck.ui.components.MiniPlayer
+import app.music.pluck.ui.components.MiniPlayerPull
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
 import app.music.pluck.ui.explore.ExploreTab
@@ -206,7 +208,30 @@ fun PluckApp() {
             is ArtistSummary -> open(Screen.Artist(item.url))
         }
     }
-    val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = { open(Screen.NowPlaying) }) }
+    // Now playing between full size and the mini player, whichever way it's going.
+    val pull = remember { ScreenPull(scope) }
+    // Opens Now playing. If it's still on its way down into the mini player, it comes back up.
+    val openNowPlaying: () -> Unit = {
+        if (stack.last() == Screen.NowPlaying) {
+            pull.expand()
+        } else {
+            pull.reset()
+            open(Screen.NowPlaying)
+        }
+    }
+    // Only while it's on top: Back may already have closed it as it was shrinking.
+    val closeNowPlaying: () -> Unit = { if (stack.last() == Screen.NowPlaying) back() }
+    val miniPull = remember {
+        object : MiniPlayerPull {
+            override fun start() {
+                if (stack.last() != Screen.NowPlaying) pull.startOpening { open(Screen.NowPlaying) }
+            }
+            override fun drag(amount: Float) = pull.drag(amount)
+            override fun release(far: Float, velocity: Float) = pull.releaseOpening(far, velocity, closeNowPlaying)
+            override fun interrupted() = pull.expand()
+        }
+    }
+    val miniPlayer: @Composable () -> Unit = { MiniPlayer(onOpen = openNowPlaying, pull = miniPull) }
 
     // What each kind of screen shows.
     val screenContent: @Composable (Screen) -> Unit = { screen ->
@@ -235,7 +260,7 @@ fun PluckApp() {
                 onOpenCollection = { open(Screen.Collection(it.url)) },
                 miniPlayer = miniPlayer,
             )
-            Screen.NowPlaying -> NowPlayingScreen(onBack = back, onOpenArtist = { open(Screen.Artist(it)) })
+            Screen.NowPlaying -> NowPlayingScreen(pull, onBack = closeNowPlaying, onOpenArtist = { open(Screen.Artist(it)) })
             Screen.Liked -> LikedScreen(library, onBack = back, miniPlayer = miniPlayer)
             Screen.History -> HistoryScreen(library, onBack = back, miniPlayer = miniPlayer)
             is Screen.MyPlaylist -> MyPlaylistScreen(screen.id, library, onBack = back, miniPlayer = miniPlayer)
@@ -256,6 +281,8 @@ fun PluckApp() {
             // Now playing is drawn over the screen it was opened from, which stays underneath.
             val overlay = stack.last() == Screen.NowPlaying && stack.size > 1
             val baseIndex = if (overlay) stack.lastIndex - 1 else stack.lastIndex
+            // It shrinks onto the mini player's artwork, or slides off without one.
+            pull.height = (miniPlayerSpot.bounds?.top ?: LocalWindowInfo.current.containerSize.height.toFloat()).coerceAtLeast(1f)
             AnimatedContent(
                 targetState = baseIndex to stack[baseIndex],
                 contentKey = { (index, screen) -> entryKey(index, screen) },
@@ -269,7 +296,7 @@ fun PluckApp() {
                 }
             }
             // Now playing over it: rises from below when opened, drops away when closed, and
-            // follows the back gesture (it follows a drag down by itself).
+            // follows the back gesture (it follows a drag by itself).
             var lastSize by remember { mutableIntStateOf(stack.size) }
             val grew = stack.size > lastSize
             SideEffect { lastSize = stack.size }
@@ -280,6 +307,8 @@ fun PluckApp() {
                     val slide = spring<IntOffset>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
                     val fade = spring<Float>(stiffness = Spring.StiffnessMedium)
                     when {
+                        // Dragged away, already in the mini player, or pulled up out of it.
+                        pull.closing || pull.opening -> EnterTransition.None togetherWith ExitTransition.None
                         initialState == null && grew -> (slideInVertically(slide) { it / 3 } + fadeIn(fade)) togetherWith ExitTransition.None
                         initialState == null -> fadeIn(fade) togetherWith ExitTransition.None
                         targetState == null && !grew -> EnterTransition.None togetherWith (slideOutVertically(slide) { it / 3 } + fadeOut(fade))
@@ -293,7 +322,9 @@ fun PluckApp() {
                     saved.SaveableStateProvider(entryKey(index, screen)) { screenContent(screen) }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+            // Above the mini player on the screens without tabs, so a message doesn't cover it.
+            val raise = if (stack.last() != Screen.Home && miniPlayerSpot.bounds != null && !overlay) 80.dp else 0.dp
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = raise).padding(16.dp))
         }
         addingToPlaylist?.let { track ->
             AddToPlaylistSheet(library, track, onDismiss = { addingToPlaylist = null })

@@ -1,9 +1,6 @@
 package app.music.pluck.ui.player
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -60,7 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,25 +78,25 @@ import app.music.pluck.player.PlayerState
 import app.music.pluck.player.artistUrl
 import app.music.pluck.player.lookupProblem
 import app.music.pluck.player.toTrack
+import app.music.pluck.ui.ScreenPull
 import app.music.pluck.ui.components.Artwork
 import app.music.pluck.ui.components.Loading
 import app.music.pluck.ui.components.LocalDownloads
 import app.music.pluck.ui.components.LocalLikedIds
 import app.music.pluck.ui.components.LocalMiniPlayerSpot
 import app.music.pluck.ui.components.LocalTrackActions
-import kotlinx.coroutines.launch
 
 /**
  * The song playing, filling the screen: big artwork (or its lyrics, from the top bar's lyrics
  * button), title and artist (tap the artist to open their page), a heart to like it, the seek bar
  * with times, and shuffle, previous, play/pause, next and repeat. The top bar opens the queue
  * (where songs can be dragged into a new order) and a menu: add to playlist, download, sleep
- * timer, go to artist. Dragging the screen down shrinks it into the mini player's artwork, as
- * Siphon's video page shrinks into its mini player, and closes it. If the song can't play, the
+ * timer, go to artist. Dragging the screen down, or the arrow, shrinks it into the mini
+ * player's artwork and closes it, as Siphon's video page does ([pull]). If the song can't play, the
  * reason shows under the title and play tries again. With an empty queue it closes itself.
  */
 @Composable
-fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
+fun NowPlayingScreen(pull: ScreenPull, onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
     val state = LocalPlayerState.current
     if (state == null) {
         Loading()
@@ -122,13 +118,9 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
 
     // Dragging the screen down shrinks it into the mini player's artwork (or slides it away when
     // there's no mini player to go to); let go far enough down and it closes, otherwise it springs
-    // back.
-    val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(0f) }
+    // back. The app frame holds [pull], so the mini player can pull the screen up the same way.
     val spot = LocalMiniPlayerSpot.current?.bounds
-    val screenHeight = LocalContext.current.resources.displayMetrics.heightPixels.toFloat()
-    val travel = (spot?.top ?: screenHeight).coerceAtLeast(1f)
-    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo((offset.value + delta).coerceIn(0f, travel)) } }
+    val drag = rememberDraggableState { delta -> pull.drag(delta) }
 
     // A Surface, so text and icons take the colours meant for this background.
     Surface(
@@ -136,9 +128,9 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val f = (offset.value / travel).coerceIn(0f, 1f)
+                val f = (pull.offset / pull.height).coerceIn(0f, 1f)
                 if (spot == null) {
-                    translationY = offset.value
+                    translationY = pull.offset
                 } else {
                     // The whole screen moves and shrinks onto the mini player's artwork.
                     transformOrigin = TransformOrigin(0f, 0f)
@@ -154,19 +146,12 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit) {
             .draggable(
                 state = drag,
                 orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    if (offset.value > travel * 0.25f || velocity > 2000f) {
-                        offset.animateTo(travel, spring(stiffness = Spring.StiffnessMediumLow))
-                        onBack()
-                    } else {
-                        offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium))
-                    }
-                },
+                onDragStopped = { velocity -> pull.release(velocity, onBack) },
             ),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.close_player)) }
+                IconButton(onClick = { pull.collapse(onBack) }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.close_player)) }
                 Text(
                     stringResource(R.string.now_playing),
                     style = MaterialTheme.typography.titleMedium,
