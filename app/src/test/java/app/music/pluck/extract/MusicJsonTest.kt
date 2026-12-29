@@ -61,7 +61,9 @@ class MusicJsonTest {
                     "thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/r=w226-h226","width":226}]}}},
                     "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_ram","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ALBUM"}}}}}},
                   {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Justice"}]},
-                    "navigationEndpoint":{"browseEndpoint":{"browseId":"UCjustice","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}}]}}
+                    "navigationEndpoint":{"browseEndpoint":{"browseId":"UCjustice","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}},
+                  {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"French House"}]},
+                    "navigationEndpoint":{"browseEndpoint":{"browseId":"VLRDCLAK5uy_fh","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PLAYLIST"}}}}}}]}}
               ]}}}}]}}}""",
         )
         val artist = page.artistPage("https://music.youtube.com/channel/UC_kRDKYrUlrbtrSiyu5Tflg")
@@ -76,6 +78,8 @@ class MusicJsonTest {
         assertEquals("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", artist.songs[0].artworkUrl)
         assertEquals(listOf("Random Access Memories"), artist.albums.map { it.title })
         assertEquals("https://music.youtube.com/browse/MPREb_ram", artist.albums[0].url)
+        assertEquals(listOf("Justice"), artist.similar.map { it.name })
+        assertEquals(listOf("French House"), artist.playlists.map { it.title })
     }
 
     @Test fun albumPage() {

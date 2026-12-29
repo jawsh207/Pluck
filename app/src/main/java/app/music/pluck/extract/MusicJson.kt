@@ -227,9 +227,11 @@ internal fun JsonElement.artistPage(url: String): Artist {
     // The shelf's "Show all" (its title or the button under it) leads to a playlist of all their songs.
     val allSongs = (songShelf?.at("bottomEndpoint") ?: songShelf?.at("title", "runs", 0, "navigationEndpoint"))
         ?.at("browseEndpoint", "browseId").str()?.takeIf { it.startsWith("VL") }
-    val albums = findAll("musicCarouselShelfRenderer")
-        .flatMap { shelf -> shelf["contents"].arr().orEmpty().mapNotNull { it.at("musicTwoRowItemRenderer").obj()?.albumCard(name) } }
-        .distinctBy { it.url }
+    val cards = findAll("musicCarouselShelfRenderer")
+        .flatMap { shelf -> shelf["contents"].arr().orEmpty().mapNotNull { it.at("musicTwoRowItemRenderer").obj() } }
+    val albums = cards.mapNotNull { it.albumCard(name) }.distinctBy { it.url }
+    // The page's other rows: artists its listeners also like, and playlists it's in.
+    val others = cards.mapNotNull { it.cardItem() }.distinctBy { it.url }
     return Artist(
         url = url,
         name = name,
@@ -240,6 +242,8 @@ internal fun JsonElement.artistPage(url: String): Artist {
         songs = songs,
         albums = albums,
         allSongsUrl = allSongs?.let { playlistUrlOf(it.removePrefix("VL")) },
+        similar = others.filterIsInstance<ArtistSummary>(),
+        playlists = others.filterIsInstance<CollectionSummary>().filter { it.kind == CollectionKind.Playlist },
     )
 }
 

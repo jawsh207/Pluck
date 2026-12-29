@@ -58,6 +58,14 @@
     <!-- Home and Library -->
     <string name="listen_again">Listen again</string>
     <string name="on_repeat">On repeat</string>
+    <string name="home_empty_title">Nothing for you yet</string>
+    <string name="home_empty_body">Play, like or save some music and Home fills up with more like it. Meanwhile, find something on Explore.</string>
+    <string name="for_you_songs">Songs you might like</string>
+    <string name="for_you_artists">Artists you might like</string>
+    <string name="for_you_playlists">Playlists for you</string>
+    <string name="for_you_more_from">More from %1$s</string>
+    <string name="for_you_like">Like your playlist %1$s</string>
+    <string name="for_you_genre">%1$s playlists</string>
     <string name="your_albums">Your albums</string>
     <string name="liked_songs">Liked songs</string>
     <string name="recently_played">Recently played</string>

@@ -4,6 +4,7 @@ import app.music.pluck.extract.Collection
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.extract.Track
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -157,6 +158,21 @@ class Library(private val db: PluckDatabase) {
     suspend fun setFollowed(url: String, name: String, pictureUrl: String?, follow: Boolean) {
         if (follow) saved.upsert(FollowedArtist(url, name, pictureUrl, now())) else saved.deleteArtist(url)
     }
+
+    // Taste
+
+    /** What the library says about the user's taste, updating as it changes. */
+    fun taste(): Flow<Taste> = combine(
+        combine(likedSongs(), mostPlayed(), recentlyPlayed(50), playlists.observeNewest(100)) { liked, most, recent, added ->
+            listOf(liked, most, recent, added.map { it.toTrack() })
+        },
+        savedCollections(),
+        followedArtists(),
+    ) { (liked, most, recent, added), collections, artists -> tasteOf(liked, most, recent, added, collections, artists) }
+
+    /** The user's playlists with something in them and their songs, most recently changed first, at most [limit]. */
+    suspend fun ownPlaylists(limit: Int): List<OwnPlaylist> = playlists().first().filter { it.songCount > 0 }.take(limit)
+        .map { summary -> OwnPlaylist(summary.name, playlistSongs(summary.id).first().map { it.toTrack() }) }
 
     // Library files
 

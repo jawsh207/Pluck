@@ -36,8 +36,8 @@ between, and tapping the open tab again takes it back to the top
 | Screen | What it's for | File |
 | --- | --- | --- |
 | Home | The search bar (with the Settings gear) above the Home, Explore and Library tabs | `ui/PluckApp.kt`, `ui/components/SearchPill.kt` |
-| Home tab | Your Listen again, On repeat, albums and artists, then YouTube Music's Home page | `ui/home/HomeTab.kt`, `ui/home/ShelvesState.kt` |
-| Explore tab | YouTube Music's new releases, charts and trending | `ui/explore/ExploreTab.kt` |
+| Home tab | Your Listen again, On repeat, albums and artists, then rows made from your music | `ui/home/HomeTab.kt`, `ui/home/ShelvesState.kt`, `data/ForYou.kt`, `data/Taste.kt` |
+| Explore tab | YouTube Music's new releases, charts, trending and mixes | `ui/explore/ExploreTab.kt` |
 | Library tab | Liked songs, Recently played, playlists, saved albums, followed artists | `ui/library/LibraryTab.kt` |
 | Liked songs, Recently played | The songs, with Play and Shuffle | `ui/library/SongListScreen.kt` |
 | Settings | Save data, radio, history, and About | `ui/settings/SettingsScreen.kt`, `player/PlayerPrefs.kt` |
@@ -89,13 +89,25 @@ and keeps only the songs credited to them (`extract/ArtistMatch.kt`).
 
 ### Home and Explore
 
-Home and Explore show YouTube Music's own pages of that name, as rows ("shelves") of songs,
-albums, playlists and artists, so there's plenty there before anything has been played. Each is
-kept on the phone (`data/ShelfCache.kt`, like Siphon's list cache), so the app opens showing
-what it showed last time, with no spinner and even offline; if that copy is more than half an
-hour old, a fresh one loads behind it and replaces it (`ui/home/ShelvesState.kt`). Only the very
-first launch waits on YouTube Music. Pulling a tab down loads it again. On Home, the user's own rows (Listen again, On repeat, their albums, artists they follow)
-come first once there's something in them. Tapping a song plays it with radio after it; albums,
+Explore shows YouTube Music's own Explore page and, after it, its Home page for someone without
+an account (trending playlists, new and trending songs, mixes), as rows ("shelves") of songs,
+albums, playlists and artists.
+
+Home is made from the user's own music. First come Listen again, On repeat, their albums and the
+artists they follow, then rows put together on the phone, since YouTube Music gives no
+recommendations without an account (`data/ForYou.kt`): songs from the radio of a few of their
+songs, more from their top artists, artists like those and playlists they're in (both from the
+artists' pages), playlists of up to two genres, and songs like up to two of their own playlists.
+Who their top artists are comes from what they follow, like, play and add to playlists
+(`data/Taste.kt`). YouTube Music doesn't say what genre an artist is, so genres are read from the
+names of the playlists they're in. The rows are made again when Home opens if they're more than
+three hours old, or ten minutes if the top artists have changed. Until something has been played,
+liked, saved, followed or added to a playlist, Home says there's nothing yet.
+
+Each tab's rows are kept on the phone (`data/ShelfCache.kt`, like Siphon's list cache), so the app opens showing
+what it showed last time, with no spinner and even offline; if that copy is stale (for
+Explore, half an hour old), a fresh one loads behind it and replaces it (`ui/home/ShelvesState.kt`). Pulling a
+tab down loads it again. Tapping a song plays it with radio after it; albums,
 playlists and artists open their page. YouTube Music's own playlists ("RDCLAK…") are read from
 YouTube Music like albums are.
 

@@ -99,6 +99,10 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position")
     fun observeSongs(playlistId: Long): Flow<List<PlaylistSong>>
 
+    /** The [limit] songs most recently added to any playlist, updating as they change. */
+    @Query("SELECT * FROM playlist_songs ORDER BY addedAt DESC LIMIT :limit")
+    fun observeNewest(limit: Int): Flow<List<PlaylistSong>>
+
     /** Makes a playlist and returns its id. */
     @Insert
     suspend fun insert(playlist: Playlist): Long

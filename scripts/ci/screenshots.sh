@@ -74,7 +74,7 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 demo_mode
 adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
 sleep 15
-shot home
+# A fresh install has nothing on Home, so that's taken once something has been played.
 tap Explore && sleep 8 && shot explore
 
 if tap "Search YouTube Music"; then
@@ -98,6 +98,7 @@ if tap "Search YouTube Music"; then
   sleep 2
 fi
 
+tap Home && sleep 15 && shot home
 tap Library && sleep 4 && shot library
 if tap Settings; then
   sleep 3

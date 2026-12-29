@@ -79,10 +79,11 @@ Early. Done so far:
   recently played, albums and playlists you save, and artists you follow. Past searches show
   under the search field. Import a YouTube or YouTube Music playlist by pasting its link, and
   export the whole library to a file (and import it again on another phone) from Settings.
-- **Home** shows YouTube Music's own Home page (quick picks, charts, new releases), so it's full
-  from the first launch, with your own Listen again, On repeat, albums and artists above it once
-  you've played something.
-- **Explore:** YouTube Music's new albums and singles, charts and trending songs and videos.
+- **Home** is made from your own music: Listen again, On repeat, your albums and artists, then
+  songs, artists, playlists and genres like them, and songs like your own playlists. It's worked
+  out on the phone, with no account. Until you've played, liked or saved something, it says so.
+- **Explore:** YouTube Music's new albums and singles, charts, trending songs, videos and
+  playlists, and mixes.
 - **Fast starts:** Home and Explore are kept on the phone and show at once on launch (a fresh
   copy loads behind them when they're stale), recent albums, artists and searches are kept in
   memory, and the launch window matches the app's colours instead of flashing black.

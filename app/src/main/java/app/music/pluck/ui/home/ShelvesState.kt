@@ -12,13 +12,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** How long a saved page is shown without asking YouTube Music again. */
-private const val FRESH_FOR_MS = 30 * 60_000L
+/** Rows made from something that has changed since are made again if they're at least this old. */
+private const val CHANGED_AFTER_MS = 10 * 60_000L
 
 /**
- * One of YouTube Music's pages of shelves (Home or Explore), kept as [name] in [cache] on the
+ * A tab's shelves (Home's, made from the user's music, or Explore's), kept as [name] in [cache] on the
  * phone, as Siphon keeps its Home. The first time the tab is shown, the saved copy appears at once
- * (no spinner, even offline); if it's more than half an hour old, a fresh copy is fetched with
+ * (no spinner, even offline); if it's more than [freshFor] ms old, a fresh copy is fetched with
  * [fetch] behind it and replaces it when it arrives. Only a first launch, with nothing saved,
  * waits on YouTube Music. Kept while the app runs, so switching tabs or screens doesn't reload
  * it; pulling the tab down loads it again.
@@ -29,6 +29,7 @@ class ShelvesState(
     private val cache: ShelfCache,
     private val fetch: suspend () -> List<Shelf>,
     private val scope: CoroutineScope,
+    private val freshFor: Long,
 ) {
     /** The shelves: the saved copy, then the fresh one once loaded. */
     var shelves: List<Shelf>? by mutableStateOf(null)
@@ -43,16 +44,35 @@ class ShelvesState(
         private set
 
     private var started = false
+    private var restored = false
     private var loading = false
+    private var madeAt = 0L
+    private var basis: Any? = null
 
-    /** Shows the saved copy and fetches a fresh one if it's stale; does nothing after the first call. */
-    fun load() {
-        if (started) return
+    /**
+     * Shows the saved copy and fetches a fresh one if it's stale, each time the tab is shown.
+     * [basis] is what the shelves are made from, if that can change (the user's favourite
+     * artists): when it has, they count as stale sooner.
+     */
+    fun load(basis: Any? = null) {
+        if (started) {
+            val age = System.currentTimeMillis() - madeAt
+            if (restored && !loading && (age > freshFor || (basis != this.basis && age > CHANGED_AFTER_MS))) {
+                this.basis = basis
+                scope.launch { fetchNow() }
+            }
+            return
+        }
         started = true
+        this.basis = basis
         scope.launch {
             val saved = withContext(Dispatchers.IO) { cache.read(name) }
-            if (saved != null && saved.shelves.isNotEmpty()) shelves = saved.shelves
-            if (saved == null || saved.shelves.isEmpty() || System.currentTimeMillis() - saved.savedAt > FRESH_FOR_MS) fetchNow()
+            if (saved != null && saved.shelves.isNotEmpty()) {
+                shelves = saved.shelves
+                madeAt = saved.savedAt
+            }
+            restored = true
+            if (System.currentTimeMillis() - madeAt > freshFor) fetchNow()
         }
     }
 
@@ -71,6 +91,7 @@ class ShelvesState(
         try {
             val fresh = fetch()
             shelves = fresh
+            madeAt = System.currentTimeMillis()
             withContext(Dispatchers.IO) { cache.write(name, fresh) }
         } catch (e: SourceException) {
             error = e

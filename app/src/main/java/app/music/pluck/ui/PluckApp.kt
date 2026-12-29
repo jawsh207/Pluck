@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.data.ForYou
+import app.music.pluck.data.ForYouTitles
 import app.music.pluck.data.Library
 import app.music.pluck.extract.ArtistSummary
 import app.music.pluck.extract.CollectionSummary
@@ -99,6 +101,7 @@ import app.music.pluck.ui.components.MiniPlayerPull
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
 import app.music.pluck.ui.explore.ExploreTab
+import app.music.pluck.ui.explore.explorePage
 import app.music.pluck.ui.home.HomeTab
 import app.music.pluck.ui.home.ShelvesState
 import app.music.pluck.ui.library.AddToPlaylistSheet
@@ -109,6 +112,7 @@ import app.music.pluck.ui.library.MyPlaylistScreen
 import app.music.pluck.ui.player.NowPlayingScreen
 import app.music.pluck.ui.search.SearchScreen
 import app.music.pluck.ui.settings.SettingsScreen
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The tabs along the bottom, each with its outlined and filled (selected) icon. */
@@ -161,10 +165,24 @@ fun PluckApp() {
     val playerState = rememberPlayerState(player)
     val likedIds by remember { library.likedIds() }.collectAsState(initial = emptySet())
     var addingToPlaylist by remember { mutableStateOf<Track?>(null) }
-    // YouTube Music's Home and Explore pages, kept while the app runs so switching tabs or
-    // screens doesn't reload them, and on the phone so the next launch shows them at once.
-    val homeShelves = remember { ShelvesState("home", app.shelfCache, app.source::home, scope) }
-    val exploreShelves = remember { ShelvesState("explore", app.shelfCache, app.source::explore, scope) }
+    // Home's rows (made from the user's music) and Explore's (YouTube Music's own), kept while the
+    // app runs so switching tabs or screens doesn't reload them, and on the phone so the next
+    // launch shows them at once.
+    val homeShelves = remember {
+        val forYou = ForYou(
+            app.source,
+            ForYouTitles(
+                songs = context.getString(R.string.for_you_songs),
+                artists = context.getString(R.string.for_you_artists),
+                playlists = context.getString(R.string.for_you_playlists),
+                moreFrom = { context.getString(R.string.for_you_more_from, it) },
+                like = { context.getString(R.string.for_you_like, it) },
+                genre = { context.getString(R.string.for_you_genre, it) },
+            ),
+        )
+        ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5)) }, scope, freshFor = 3 * 60 * 60_000L)
+    }
+    val exploreShelves = remember { ShelvesState("explore-page", app.shelfCache, { explorePage(app.source) }, scope, freshFor = 30 * 60_000L) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)

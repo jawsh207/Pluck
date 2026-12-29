@@ -82,6 +82,9 @@ class LiveYouTubeMusicTest {
         assertTrue("artist has no name", artist.name.isNotBlank())
         assertTrue("artist has no songs", artist.songs.isNotEmpty())
         assertTrue("artist has no albums", artist.albums.isNotEmpty())
+        // Home's rows come from these.
+        assertTrue("artist page suggests no artists", artist.similar.isNotEmpty())
+        assertTrue("artist page lists no playlists", artist.playlists.isNotEmpty())
         // Albums on an artist's page are YouTube Music album pages, read by the app's own client.
         val album = source.collection(artist.albums.first().url)
         assertTrue("artist's album has no songs", album.tracks.items.isNotEmpty())
