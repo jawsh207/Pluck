@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -133,8 +134,9 @@ private fun Modifier.pullUp(pull: MiniPlayerPull): Modifier {
 
 /**
  * The bar at the bottom of every screen while something is queued: the song's artwork, title and
- * artist, play/pause and next, with a thin line showing how far in it is. Tapping it opens the
- * now-playing screen, and so does dragging it up, the screen following the finger ([pull]). Shows nothing with an empty queue.
+ * artist, play/pause, next and close, with a thin line showing how far in it is. Tapping it opens the
+ * now-playing screen, and so does dragging it up, the screen following the finger ([pull]). Close stops
+ * playback and empties the queue. Shows nothing with an empty queue.
  */
 @Composable
 fun MiniPlayer(onOpen: () -> Unit, pull: MiniPlayerPull, modifier: Modifier = Modifier) {
@@ -182,6 +184,9 @@ fun MiniPlayer(onOpen: () -> Unit, pull: MiniPlayerPull, modifier: Modifier = Mo
                 }
                 IconButton(onClick = { state.player.seekToNextMediaItem() }, enabled = state.queue.size > 1) {
                     Icon(Icons.Rounded.SkipNext, stringResource(R.string.next))
+                }
+                IconButton(onClick = state::close) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.close))
                 }
             }
             val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f

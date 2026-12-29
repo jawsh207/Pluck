@@ -48,8 +48,8 @@ between, and tapping the open tab again takes it back to the top
 | Now playing | Big artwork, the heart, seek bar, all the controls, the queue; drag it down to close | `ui/player/NowPlayingScreen.kt` |
 
 Under every screen except Now playing sits the **mini player** (`ui/components/MiniPlayer.kt`)
-while something is queued: artwork, title, artist, play/pause and next, with a thin progress
-line. Tapping it opens Now playing, and so does dragging it up.
+while something is queued: artwork, title, artist, play/pause, next and close, with a thin
+progress line. Close stops playback and empties the queue. Tapping it opens Now playing, and so does dragging it up.
 
 Messages at the bottom of the screen (such as "Added to queue") come from `ui/Messages.kt`.
 

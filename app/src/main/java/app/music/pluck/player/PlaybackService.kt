@@ -306,8 +306,9 @@ class PlaybackService : MediaLibraryService() {
         val title = meta?.title?.toString()
         val artist = meta?.artist?.toString()
         PlayerWidget.show(this, title, artist, player.playWhenReady, null)
-        val art = meta?.artworkUri ?: return
+        // First, so artwork still loading for a song that's gone doesn't bring it back.
         artworkJob?.cancel()
+        val art = meta?.artworkUri ?: return
         artworkJob = scope.launch {
             val request = ImageRequest.Builder(this@PlaybackService).data(art.toString()).size(256).allowHardware(false).build()
             val bitmap: Bitmap? = (imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap()
@@ -373,7 +374,14 @@ class PlaybackService : MediaLibraryService() {
         /** Adds radio after the last song once it's playing, once per song. */
         private fun topUpWithRadio() {
             val count = player.mediaItemCount
-            if (count == 0 || player.repeatMode != Player.REPEAT_MODE_OFF || !app.playerPrefs.radio) return
+            if (count == 0) {
+                // The player was closed: radio still on its way mustn't start the queue again, and
+                // the same song played later gets its radio.
+                radioJob?.cancel()
+                radioSeed = null
+                return
+            }
+            if (player.repeatMode != Player.REPEAT_MODE_OFF || !app.playerPrefs.radio) return
             if (player.currentMediaItemIndex != count - 1) return
             val seed = player.getMediaItemAt(count - 1).mediaId
             if (seed == radioSeed) return

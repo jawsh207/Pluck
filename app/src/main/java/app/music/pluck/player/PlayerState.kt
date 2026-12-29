@@ -127,6 +127,12 @@ class PlayerState(val player: Player) : Player.Listener {
         }
     }
 
+    /** Stops playback and empties the queue, so the mini player goes away. */
+    fun close() {
+        player.stop()
+        player.clearMediaItems()
+    }
+
     /** Off → all → one → off, the order music apps use. */
     fun cycleRepeat() {
         player.repeatMode = when (player.repeatMode) {
