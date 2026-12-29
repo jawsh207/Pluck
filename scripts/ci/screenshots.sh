@@ -138,6 +138,9 @@ listen "khruangbin" "Khruangbin"
 if tap Home; then
   sleep 25
   shot home
+  # Clear of the mini player, which would take the press instead.
+  adb shell input swipe 540 1600 540 800 800
+  sleep 2
   if hold below "Songs you might like"; then
     shot song-menu
     back
