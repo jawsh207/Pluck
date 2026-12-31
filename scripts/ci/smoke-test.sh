@@ -128,28 +128,28 @@ expect() {
 CHECKS_FAILED=0
 
 if said "Found\|Looking up"; then
-  # A song was queued above. Android closes Pluck in the background; play on headphones brings
-  # the queue back, with no connection to begin with.
+  # A song was queued above. Pluck is closed in the background; play on the widget brings the queue
+  # back, with no connection to begin with.
   adb shell input keyevent KEYCODE_MEDIA_PAUSE
   adb shell input keyevent KEYCODE_HOME
   sleep 15
   adb shell cmd connectivity airplane-mode enable
   sleep 5
-  # Closed as Android does when it wants the memory back, which "am kill" won't do to an app with
-  # a service running.
+  # Closed for good, with its services ("am kill" won't close an app that has one running).
   adb root > /dev/null 2>&1; sleep 5; adb wait-for-device
-  BEFORE=$(adb shell pidof "$PKG")
-  adb shell kill -9 "$BEFORE"
+  adb shell am stop-app "$PKG"
   sleep 5
-  echo "Closed Pluck (process $BEFORE); now: $(adb shell pidof "$PKG" || echo not running)"
+  echo "Closed Pluck; now: $(adb shell pidof "$PKG" || echo not running)"
   adb logcat -d -b crash > "$OUT/crash-before.txt" || true
   adb logcat -c
-  adb shell cmd media_session dispatch play
-  sleep 5
-  echo "After play: process $(adb shell pidof "$PKG" || echo not running)"
-  adb shell dumpsys media_session | grep -iE "pluck|state=|button" | head -20
-  adb logcat -d | grep -iE "pluck|MediaSession|MediaButton" | tail -40
-  expect "Waiting for a connection" 60 "With no connection, the song should wait for one after play was pressed on headphones."
+  # The widget's play button. (Android only sends headphones' presses to an app that has made a
+  # sound, which this one can't here; both start Pluck the same way.) A real tap lets the app start
+  # its service; sent from here, that has to be allowed first.
+  adb shell cmd deviceidle tempwhitelist -d 60000 "$PKG"
+  adb shell am broadcast -a "$PKG.widget.PLAY" -n "$PKG/.player.PlayerWidget"
+  if ! expect "Waiting for a connection" 60 "With no connection, the song should wait for one after play was pressed on the widget."; then
+    adb logcat -d | grep -iE "pluck|MediaSession|MediaButton|ForegroundService" | tail -40
+  fi
   adb shell cmd connectivity airplane-mode disable
   expect "Connected; carrying on" 90 "The song should carry on once the connection is back."
   sleep 5
