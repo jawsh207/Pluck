@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The results side of the search screen: runs a search and loads more as the list is scrolled.
- * Kept by the app's frame, so results are still there on coming back to them; a new search cancels
+ * Kept for as long as the app is open ([app.music.pluck.ui.KeptLists]), so results are still there on coming back to them; a new search cancels
  * one still loading, so results never arrive out of order.
  */
 @Stable

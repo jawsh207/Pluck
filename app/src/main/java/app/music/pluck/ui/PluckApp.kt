@@ -77,6 +77,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import app.music.pluck.LocalIncomingShortcut
 import app.music.pluck.PluckApplication
@@ -99,7 +100,6 @@ import app.music.pluck.player.rememberPlayerState
 import app.music.pluck.player.savedQueueOf
 import app.music.pluck.ui.artist.ArtistScreen
 import app.music.pluck.ui.collection.CollectionScreen
-import app.music.pluck.ui.collection.CollectionStates
 import app.music.pluck.ui.components.BottomBar
 import app.music.pluck.ui.components.ItemMenuSheet
 import app.music.pluck.ui.components.ItemMenuTarget
@@ -129,7 +129,6 @@ import app.music.pluck.ui.library.LikedScreen
 import app.music.pluck.ui.library.MyPlaylistScreen
 import app.music.pluck.ui.player.NowPlayingScreen
 import app.music.pluck.ui.search.SearchScreen
-import app.music.pluck.ui.search.SearchState
 import app.music.pluck.ui.settings.EqualizerScreen
 import app.music.pluck.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.first
@@ -211,10 +210,7 @@ fun PluckApp() {
         ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5), app.notInterested.current()) }, scope, freshFor = 3 * 60 * 60_000L, onRefreshFailed = refreshFailed)
     }
     val exploreShelves = remember { ShelvesState("explore-page", app.shelfCache, { explorePage(app.source) }, scope, freshFor = 30 * 60_000L, onRefreshFailed = refreshFailed) }
-    // Search results and the albums and playlists opened lately, kept here so coming back to one
-    // finds everything that had loaded, at the same place.
-    val searchState = remember { SearchState(app.source, scope) }
-    val collectionStates = remember { CollectionStates(app.source, scope) }
+    val kept = viewModel { KeptLists(app.source) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
@@ -256,7 +252,11 @@ fun PluckApp() {
             override fun download(tracks: List<Track>) {
                 val here = app.downloads.all.value
                 val new = tracks.distinctBy { it.id }.filter { here[it.id] == null || here[it.id]?.state == DownloadState.Failed }
-                if (new.size >= ASK_ABOVE) askingToDownload = new else startDownload(tracks)
+                when {
+                    new.isEmpty() -> messenger.show(context.getString(R.string.already_downloaded))
+                    new.size >= ASK_ABOVE -> askingToDownload = new
+                    else -> startDownload(new)
+                }
             }
             override fun removeDownload(videoId: String) = app.downloads.remove(videoId)
         }
@@ -321,7 +321,8 @@ fun PluckApp() {
                     messenger.show(nothingToResume)
                 } else {
                     val stopped = !state.player.playWhenReady || state.player.playerError != null || state.player.playbackState == Player.STATE_ENDED
-                    if (stopped) state.togglePlay()
+                    // One waiting for a connection carries on by itself.
+                    if (stopped && !state.waiting) state.togglePlay()
                     openNowPlaying()
                 }
             }
@@ -344,11 +345,11 @@ fun PluckApp() {
                 onOpenItem = openItem,
                 miniPlayer = miniPlayer,
             )
-            Screen.Search -> SearchScreen(state = searchState, source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
+            Screen.Search -> SearchScreen(state = kept.search, source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
             Screen.Settings -> SettingsScreen(app, onBack = back, onEqualizer = { open(Screen.Equalizer) })
             Screen.Equalizer -> EqualizerScreen(app, onBack = back)
             Screen.Downloads -> DownloadsScreen(app.downloads, onBack = back, miniPlayer = miniPlayer)
-            is Screen.Collection -> CollectionScreen(url = screen.url, states = collectionStates, library = library, onBack = back, miniPlayer = miniPlayer)
+            is Screen.Collection -> CollectionScreen(url = screen.url, states = kept.collections, library = library, onBack = back, miniPlayer = miniPlayer)
             is Screen.Artist -> ArtistScreen(
                 url = screen.url,
                 source = app.source,

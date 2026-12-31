@@ -30,7 +30,8 @@ The app keeps a stack of screens, with Home at the bottom (`ui/Navigation.kt`, s
 `ui/PluckApp.kt`, which is Siphon's frame). Opening a screen puts it on top, sliding in on a
 spring; Back takes it off, and the back gesture shrinks the screen as it's dragged (predictive
 back). A covered screen keeps its scroll position and typed text, and search results,
-albums and playlists keep every song that had loaded. The three tabs can be swiped
+albums and playlists keep every song that had loaded (`ui/KeptLists.kt`), as they do when the
+phone is turned. The three tabs can be swiped
 between, and tapping the open tab again takes it back to the top
 (`ui/components/ScrollToTop.kt`). Settings rows are Siphon's (`ui/components/Rows.kt`).
 
@@ -164,7 +165,8 @@ going online first.
   looked up. A dropped connection, or YouTube blocking, puts the song at the back of the
   queue for later, up to five times; one that can't be downloaded is listed on the Downloads page to try again. A file is only kept if
   all of it came. The index of downloads is a JSON file beside them, with a second
-  file of how each song went since it was last written.
+  file of how each song went since it was last written. If it's ever damaged, it's made again from
+  the songs' files.
 
 Raising the database's version needs a migration that keeps everyone's library; the layout of
 each version is kept in `app/schemas`.
@@ -214,8 +216,8 @@ a failed lookup is started afresh rather than the old failure being reported aga
 shown is the real reason when the lookup failed, or the player's error number otherwise. If
 three songs in a row fail, playback stops and says so instead of skipping through the queue.
 When YouTube is blocking, a song plays from the song cache only if all of it is there. If the
-connection goes (`player/Connection.kt`), the song waits for up to ten minutes and carries on when
-it's back. What goes
+connection goes (`player/Connection.kt`), the song waits for up to ten minutes, saying so, and
+carries on when it's back, unless it's been paused or another app is playing by then. What goes
 wrong is written to the playback log (`data/PlaybackLog.kt`, Settings → Playback log), which can
 be copied to report a problem.
 

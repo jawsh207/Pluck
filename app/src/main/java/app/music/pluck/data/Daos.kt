@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 /** How long each play is kept, in milliseconds: a little over a year. */
 private const val KEEP_PLAYS_MS = 400L * 24 * 60 * 60_000
 
+/** [text] for a LIKE with `\` as its escape, so the signs that stand for anything there ("%", "_") only match themselves. */
+fun likeText(text: String): String = text.replace(Regex("[\\\\%_]")) { "\\" + it.value }
+
 /** Liked songs. */
 @Dao
 interface LikedDao {
@@ -42,6 +45,10 @@ interface LikedDao {
     /** Likes a song, unless it's liked already. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertNew(song: LikedSong)
+
+    /** One liked song, or null. */
+    @Query("SELECT * FROM liked WHERE videoId = :videoId")
+    suspend fun get(videoId: String): LikedSong?
 
     /** Unlikes a song. */
     @Query("DELETE FROM liked WHERE videoId = :videoId")
@@ -229,6 +236,10 @@ interface PlaylistDao {
         touch(song.playlistId, song.addedAt)
     }
 
+    /** A playlist's entry for [videoId], from any of them, or null. */
+    @Query("SELECT * FROM playlist_songs WHERE videoId = :videoId LIMIT 1")
+    suspend fun find(videoId: String): PlaylistSong?
+
     /** Whether a playlist has [videoId] in it. */
     @Query("SELECT EXISTS(SELECT 1 FROM playlist_songs WHERE playlistId = :playlistId AND videoId = :videoId)")
     suspend fun holds(playlistId: Long, videoId: String): Boolean
@@ -298,8 +309,8 @@ interface SavedDao {
 /** Past searches. */
 @Dao
 interface SearchDao {
-    /** Recent searches starting with [prefix] (all of them for ""), newest first. */
-    @Query("SELECT * FROM searches WHERE `query` LIKE :prefix || '%' ORDER BY searchedAt DESC LIMIT :limit")
+    /** Recent searches starting with [prefix] (all of them for ""), newest first; [prefix] is as [likeText] makes it. */
+    @Query("SELECT * FROM searches WHERE `query` LIKE :prefix || '%' ESCAPE '\\' ORDER BY searchedAt DESC LIMIT :limit")
     fun observeMatching(prefix: String, limit: Int): Flow<List<PastSearch>>
 
     /** Records a search, or moves it back to the top. */

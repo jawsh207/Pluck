@@ -171,6 +171,13 @@
     <string name="downloaded">Downloaded</string>
     <string name="downloads">Downloads</string>
     <string name="downloading_count">%1$d downloading</string>
+    <string name="downloads_waiting_count">%1$d waiting</string>
+    <string name="downloads_wifi_count">%1$d waiting for Wi-Fi</string>
+    <string name="downloads_paused_count">%1$d paused</string>
+    <string name="downloaded_song">Downloaded song</string>
+    <string name="already_downloaded">Already in your downloads</string>
+    <string name="resume">Resume</string>
+    <string name="waiting_for_connection">Waiting for a connection</string>
     <string name="cancel_all">Cancel all</string>
     <string name="downloads_cancelled">Downloads cancelled</string>
     <string name="downloads_notification">Downloading songs</string>

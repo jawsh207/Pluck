@@ -105,7 +105,7 @@ fun LibraryTab(
                 stringResource(R.string.downloads),
                 listOfNotNull(
                     pluralStringResource(R.plurals.song_count, doneCount, doneCount.toString()),
-                    if (pending > 0) stringResource(R.string.downloading_count, pending) else null,
+                    if (pending > 0) downloadsLeft(downloads, pending) else null,
                     if (failedCount > 0) stringResource(R.string.downloads_failed_count, failedCount) else null,
                 ).joinToString(" · "),
                 onOpenDownloads,

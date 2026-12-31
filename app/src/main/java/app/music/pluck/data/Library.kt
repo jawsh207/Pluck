@@ -40,6 +40,10 @@ class Library(private val db: PluckDatabase) {
         }
     }
 
+    /** What the library knows of the song [videoId]: it was played, liked or put in a playlist. Null if none of them. */
+    suspend fun known(videoId: String): Track? =
+        history.get(videoId)?.fields()?.toTrack() ?: liked.get(videoId)?.fields()?.toTrack() ?: playlists.find(videoId)?.toTrack()
+
     // History
 
     /** The [limit] most recently played songs, newest first. */
@@ -227,7 +231,7 @@ class Library(private val db: PluckDatabase) {
 
     /** Past searches starting with [prefix], newest first. */
     fun pastSearches(prefix: String, limit: Int = 8): Flow<List<String>> =
-        searches.observeMatching(prefix.trim(), limit).map { rows -> rows.map { it.query } }
+        searches.observeMatching(likeText(prefix.trim()), limit).map { rows -> rows.map { it.query } }
 
     /** Remembers a search. */
     suspend fun rememberSearch(query: String) {

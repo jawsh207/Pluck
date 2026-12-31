@@ -95,7 +95,7 @@ class PluckApplication : Application() {
     val audioMemory: AudioMemory by lazy { AudioMemory(cacheDir) }
 
     /** Songs downloaded for offline listening. */
-    val downloads: Downloads by lazy { Downloads(this, httpClient, appScope, wifiOnly = { playerPrefs.wifiOnlyDownloads }) }
+    val downloads: Downloads by lazy { Downloads(this, httpClient, appScope, wifiOnly = { playerPrefs.wifiOnlyDownloads }, known = { library.known(it) }) }
 
     /** Bringing in a YouTube playlist, for the Library tab. */
     val playlistImport: PlaylistImport by lazy { PlaylistImport(source, library, appScope) }
@@ -120,6 +120,9 @@ class PluckApplication : Application() {
 
     /** Evens out the current song's volume again after the setting changes; set by the playback service while it runs. */
     @Volatile var applyLevel: (() -> Unit)? = null
+
+    /** Whether the music is waiting for a lost connection to come back; set by the playback service, as state the screens follow. */
+    val waitingForConnection = androidx.compose.runtime.mutableStateOf(false)
 
     /** Next (true) or previous pressed on the widget with the playback service gone, and when. */
     private var widgetSkip: Pair<Boolean, Long>? = null

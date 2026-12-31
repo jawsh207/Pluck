@@ -168,7 +168,7 @@ fun MiniPlayer(onOpen: () -> Unit, onClose: () -> Unit, pull: MiniPlayerPull, mo
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        meta.artist?.toString().orEmpty(),
+                        if (state.waiting) stringResource(R.string.waiting_for_connection) else meta.artist?.toString().orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -176,7 +176,7 @@ fun MiniPlayer(onOpen: () -> Unit, onClose: () -> Unit, pull: MiniPlayerPull, mo
                     )
                 }
                 IconButton(onClick = state::togglePlay) {
-                    if (state.playWhenReady && state.error == null) {
+                    if (state.going) {
                         Icon(Icons.Rounded.Pause, stringResource(R.string.pause))
                     } else {
                         Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play))
