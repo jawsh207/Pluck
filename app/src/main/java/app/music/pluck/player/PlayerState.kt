@@ -4,16 +4,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import app.music.pluck.PluckApplication
 import app.music.pluck.extract.Track
 import kotlinx.coroutines.delay
 
@@ -27,7 +30,7 @@ data class QueueEntry(val index: Int, val item: MediaItem)
  * Changes go through the player itself, or the helpers below.
  */
 @Stable
-class PlayerState(val player: Player) : Player.Listener {
+class PlayerState(val player: Player, private val waitingForConnection: State<Boolean>) : Player.Listener {
     /** The song playing or paused, or null with an empty queue. */
     var current: MediaItem? by mutableStateOf(null)
         private set
@@ -72,6 +75,12 @@ class PlayerState(val player: Player) : Player.Listener {
     var error: PlaybackException? by mutableStateOf(null)
         private set
 
+    /** Whether the song stopped for want of a connection, and carries on when there's one again. */
+    val waiting: Boolean get() = waitingForConnection.value
+
+    /** Whether it's playing, or will by itself, so the play button pauses. */
+    val going: Boolean get() = waiting || (playWhenReady && error == null)
+
     init {
         refresh()
     }
@@ -111,9 +120,10 @@ class PlayerState(val player: Player) : Player.Listener {
         return out
     }
 
-    /** Plays or pauses; after an error, tries the song again. */
+    /** Plays or pauses; after an error, tries the song again, unless it's waiting to by itself. */
     fun togglePlay() {
         when {
+            waiting -> player.pause()
             player.playerError != null -> {
                 player.prepare()
                 player.play()
@@ -184,7 +194,8 @@ class PlayerState(val player: Player) : Player.Listener {
  */
 @Composable
 fun rememberPlayerState(player: Player?): PlayerState? {
-    val state = remember(player) { player?.let(::PlayerState) } ?: return null
+    val app = LocalContext.current.applicationContext as PluckApplication
+    val state = remember(player) { player?.let { PlayerState(it, app.waitingForConnection) } } ?: return null
     DisposableEffect(state) {
         state.player.addListener(state)
         state.refresh()

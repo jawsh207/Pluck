@@ -246,9 +246,9 @@ fun NowPlayingScreen(pull: ScreenPull, onBack: () -> Unit, onOpenArtist: (String
                 state.error?.let { error ->
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        error.lookupProblem() ?: stringResource(R.string.playback_failed_code, error.errorCode),
+                        if (state.waiting) stringResource(R.string.waiting_for_connection) else error.lookupProblem() ?: stringResource(R.string.playback_failed_code, error.errorCode),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        color = if (state.waiting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
@@ -323,7 +323,7 @@ private fun Controls(state: PlayerState) {
             Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.previous), Modifier.size(36.dp))
         }
         FilledIconButton(onClick = state::togglePlay, modifier = Modifier.size(80.dp), shape = RoundedCornerShape(28.dp)) {
-            if (state.playWhenReady && state.error == null) {
+            if (state.going) {
                 Icon(Icons.Rounded.Pause, stringResource(R.string.pause), Modifier.size(40.dp))
             } else {
                 Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play), Modifier.size(40.dp))

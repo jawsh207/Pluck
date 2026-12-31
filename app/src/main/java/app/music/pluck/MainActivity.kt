@@ -30,6 +30,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Android only lets a transfer run for as long as it takes if it's asked for on screen.
+        (application as PluckApplication).downloads.resumeOnScreen()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Shortcut.of(intent.action)?.let { incoming.value = it }

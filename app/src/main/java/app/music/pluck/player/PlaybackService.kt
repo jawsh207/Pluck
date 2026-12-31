@@ -3,6 +3,7 @@ package app.music.pluck.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -115,7 +116,7 @@ private const val SAVE_PLACE_MS = 10_000L
  *   waited [STALL_MS] for data, the song's audio is looked up again and it carries on from the
  *   same point (at most once every two minutes per song, so a real outage doesn't loop);
  * - if the connection goes, the song waits for it to come back and carries on, for up to ten
- *   minutes;
+ *   minutes, unless it's paused or something else is playing by then;
  * - a song YouTube won't play, or one that fails again, is skipped when there's another after it
  *   (but after [MAX_SKIPS] in a row it stops and says so), and moving to another song after an
  *   error plays it;
@@ -285,8 +286,7 @@ class PlaybackService : MediaLibraryService() {
     /** Swiping the app away from recents stops playback, unless music is playing or waiting for a connection. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
-        val waiting = connectionJob?.isActive == true && player?.playWhenReady == true
-        if (player == null || player.mediaItemCount == 0 || !(PlayerWidget.isGoing(player) || waiting)) pauseAllPlayersAndStopSelf()
+        if (player == null || player.mediaItemCount == 0 || !(PlayerWidget.isGoing(player) || app.waitingForConnection.value)) pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {
@@ -299,7 +299,7 @@ class PlaybackService : MediaLibraryService() {
         app.servicePlayer = null
         app.sleepTimer.player = null
         PlayerWidget.show(this, null, null, false, null)
-        connectionJob?.cancel()
+        stopWaiting()
         session?.run {
             player.release()
             release()
@@ -442,11 +442,14 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Waits for the connection to come back, then carries on with the current song from the same
-     * point, unless something else was chosen or it was paused meanwhile. Gives up
-     * [CONNECTION_WAIT_MS] after the connection first went.
+     * point, unless something else was chosen or it was paused meanwhile ([stopWaiting]), or
+     * another app is playing by then. Gives up [CONNECTION_WAIT_MS] after the connection first
+     * went. The app and the widget show that it's waiting, with Pause.
      */
     private fun carryOnWhenConnected(player: ExoPlayer) {
         val id = player.currentMediaItem?.mediaId ?: return
+        // Paused, it's looked up again when play is pressed.
+        if (!player.playWhenReady) return
         val now = SystemClock.elapsedRealtime()
         if (offlineSince == 0L) {
             offlineSince = now
@@ -454,7 +457,9 @@ class PlaybackService : MediaLibraryService() {
         }
         val left = CONNECTION_WAIT_MS - (now - offlineSince)
         connectionJob?.cancel()
-        if (left <= 0) return note("No connection for too long; stopped")
+        if (left <= 0) return stopFor(player, "No connection for too long; stopped")
+        app.waitingForConnection.value = true
+        updateWidget(player)
         note("Waiting for a connection")
         // Longer each time, for a connection that's there but doesn't reach YouTube.
         val pause = (CONNECTION_RETRY_MS shl connectionTries++.coerceAtMost(5)).coerceAtMost(CONNECTION_RETRY_MOST_MS)
@@ -466,7 +471,11 @@ class PlaybackService : MediaLibraryService() {
                 withTimeoutOrNull(left) {
                     delay(pause)
                     app.connection.online.first { it }
-                } ?: return@launch note("No connection for too long; stopped")
+                } ?: return@launch stopFor(player, "No connection for too long; stopped")
+                // Whatever else was started while this was quiet keeps the speaker.
+                if (getSystemService(AudioManager::class.java).isMusicActive) return@launch stopFor(player, "Connected, but something else is playing; stopped")
+                connectionJob = null
+                app.waitingForConnection.value = false
                 if (player.playWhenReady && player.playerError != null && player.currentMediaItem?.mediaId == id) {
                     note("Connected; carrying on")
                     reload(player, again = true)
@@ -477,6 +486,21 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Stops waiting for a connection: it was paused, closed, or something else is playing. */
+    private fun stopWaiting() {
+        connectionJob?.cancel()
+        connectionJob = null
+        app.waitingForConnection.value = false
+    }
+
+    /** Leaves the song paused for the reason in [why], so that pressing play starts a fresh wait if it's needed. */
+    private fun stopFor(player: ExoPlayer, why: String) {
+        note(why)
+        offlineSince = 0
+        // Pausing ends the waiting; see onPlayWhenReadyChanged.
+        if (player.playWhenReady) player.pause() else stopWaiting()
+    }
+
     /** Redraws the widget for the current song, and loads its artwork for it. */
     private fun updateWidget(player: Player) {
         val meta = player.currentMediaItem?.mediaMetadata
@@ -484,7 +508,7 @@ class PlaybackService : MediaLibraryService() {
         val artist = meta?.artist?.toString()
         val art = meta?.artworkUri?.toString()
         val ready = PlayerWidget.artworkFor(art)
-        PlayerWidget.show(this, title, artist, PlayerWidget.isGoing(player), ready)
+        PlayerWidget.show(this, title, artist, PlayerWidget.isGoing(player) || app.waitingForConnection.value, ready)
         // First, so artwork still loading for a song that's gone doesn't bring it back.
         artworkJob?.cancel()
         if (art == null || ready != null) return
@@ -493,7 +517,7 @@ class PlaybackService : MediaLibraryService() {
             val bitmap: Bitmap? = (imageLoader.execute(request) as? SuccessResult)?.image?.toBitmap()
             if (bitmap != null) {
                 PlayerWidget.keepArtwork(art, bitmap)
-                PlayerWidget.show(this@PlaybackService, title, artist, PlayerWidget.isGoing(player), bitmap)
+                PlayerWidget.show(this@PlaybackService, title, artist, PlayerWidget.isGoing(player) || app.waitingForConnection.value, bitmap)
             }
         }
     }
@@ -554,6 +578,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // The sleep timer's "end of song" paused the music.
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) app.sleepTimer.songEnded()
+            if (!playWhenReady) stopWaiting()
             // Pausing while the song is still loading doesn't change whether it's playing.
             updateWidget(player)
             // Pressing play starts a fresh run of tries.
@@ -609,6 +634,8 @@ class PlaybackService : MediaLibraryService() {
                 failedInARow = 0
                 offlineSince = 0
             }
+            // It's going again, by itself or because something was chosen.
+            if (playbackState != Player.STATE_IDLE) stopWaiting()
             if (playbackState == Player.STATE_ENDED) endedAt = SystemClock.elapsedRealtime()
             // The queue finished, or an error stopped it: the widget offers play again.
             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) updateWidget(player)
@@ -625,6 +652,7 @@ class PlaybackService : MediaLibraryService() {
                 // the same song played later gets its radio.
                 radioJob?.cancel()
                 radioSeed = null
+                stopWaiting()
                 return
             }
             if (player.repeatMode != Player.REPEAT_MODE_OFF || !app.playerPrefs.radio) return

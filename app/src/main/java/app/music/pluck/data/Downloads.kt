@@ -4,6 +4,7 @@ import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -11,6 +12,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import app.music.pluck.R
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.PlayableAudio
 import app.music.pluck.extract.SourceException
@@ -83,20 +85,23 @@ private const val SONG_BYTES = 4L * 1024 * 1024
  *
  * The index can be long, so it's only written whole when songs are added or taken out. How each
  * song went is added to the end of a second file (`changes.jsonl`), and the two are put together
- * when the app starts.
+ * when the app starts. If the index can't be read, it's set aside and made again from the songs'
+ * files, with what the library ([known]) says they are.
  */
 class Downloads(
     private val context: Context,
     private val client: OkHttpClient,
     private val scope: CoroutineScope,
     private val wifiOnly: () -> Boolean,
+    private val known: suspend (videoId: String) -> Track?,
 ) {
     private val dir = File(context.filesDir, "downloads")
     private val index = File(dir, "index.json")
     private val changes = File(dir, "changes.jsonl")
 
-    /** Whether the index was there and could be read. */
+    /** Whether the index was there and could be read, or was damaged and made again from the files. */
     private var indexRead = false
+    private var remade = false
     private val state = MutableStateFlow(read())
 
     /** How many times each song has been put off by a dropped connection or a block, since the app started. */
@@ -108,18 +113,54 @@ class Downloads(
     /** Whether something is already waiting to [follow] the run that's going. */
     private val following = AtomicBoolean(false)
 
+    private val paused = MutableStateFlow(false)
+
+    /** Whether the user stopped the downloads from Android's own controls. They wait for [resume]. */
+    val stopped: StateFlow<Boolean> = paused.asStateFlow()
+
+    private val scheduler get() = context.getSystemService(JobScheduler::class.java).forNamespace("downloads")
+
     init {
-        // Files left behind by a song taken out as it downloaded, or a stopped job. Not if the index
-        // couldn't be read, since every download would look left behind.
-        if (indexRead) {
-            scope.launch(Dispatchers.IO) {
-                running.withLock { sweep() }
-                if (changes.exists()) save()
-                // Songs still waiting with no job left to fetch them.
-                if (waiting() > 0) start(resuming = true)
-            }
+        scope.launch(Dispatchers.IO) {
+            if (remade) nameRemade()
+            // Files left behind by a song taken out as it downloaded, or a stopped job. Not without an
+            // index that could be read, since every download would look left behind.
+            if (indexRead) running.withLock { sweep() }
+            if (changes.exists() || remade) save()
+            // Stopping them there closes the app at once, so this is where it finds out.
+            if (waiting() > 0 && scheduler.getPendingJobReason(JOB) == JobScheduler.PENDING_JOB_REASON_USER) paused.value = true
         }
     }
+
+    /** Puts names to the songs of an index made again from their files. */
+    private suspend fun nameRemade() {
+        state.value.values.filter { it.track.title.isEmpty() }.forEach { nameless ->
+            val id = nameless.track.id
+            val track = known(id) ?: nameless.track.copy(title = context.getString(R.string.downloaded_song))
+            change(id) { it.copy(track = track) }
+        }
+    }
+
+    /** The user stopped the downloads from Android's own controls. */
+    fun stoppedByUser() {
+        paused.value = true
+    }
+
+    /** Carries on with downloads the user had stopped. */
+    fun resume() {
+        paused.value = false
+        scope.launch(Dispatchers.IO) { if (waiting() > 0) start() }
+    }
+
+    /** Asks for songs left waiting with nothing to fetch them (the phone restarted, say), now that the app is on screen. */
+    fun resumeOnScreen() {
+        scope.launch(Dispatchers.IO) {
+            if (waiting() > 0 && !paused.value && scheduler.getPendingJob(JOB) == null && scheduler.getPendingJobReason(JOB) != JobScheduler.PENDING_JOB_REASON_USER) start()
+        }
+    }
+
+    /** Whether what the waiting songs are waiting for is Wi-Fi. */
+    fun waitingForWifi(): Boolean = wifiOnly() && context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** Every song in the downloads, by video id, updating as they change. */
     val all: StateFlow<Map<String, Download>> = state.asStateFlow()
@@ -140,6 +181,7 @@ class Downloads(
      */
     fun enqueue(tracks: List<Track>) {
         tracks.forEach { putOff.remove(it.id) }
+        paused.value = false
         state.update { now ->
             now + tracks.filter { now[it.id] == null || now[it.id]?.state == DownloadState.Failed }.associate { it.id to Download(it, DownloadState.Queued) }
         }
@@ -158,17 +200,14 @@ class Downloads(
 
     /** Asks for the waiting songs again on the connections allowed now, after the setting changes. */
     fun connectionChoiceChanged() {
-        scope.launch(Dispatchers.IO) { if (waiting() > 0) start() }
+        scope.launch(Dispatchers.IO) { if (waiting() > 0 && !paused.value) start() }
     }
 
     /**
      * Asks Android to run a [DownloadJob] once there's a connection, in place of any asked for
-     * before; or, when the app isn't on screen and it won't, a [DownloadWorker]. When only
-     * [resuming], one that's already been asked for is left as it is.
+     * before; or, when the app isn't on screen and it won't, a [DownloadWorker].
      */
-    private fun start(resuming: Boolean = false) {
-        val scheduler = context.getSystemService(JobScheduler::class.java).forNamespace("downloads")
-        if (resuming && scheduler.getPendingJob(JOB) != null) return
+    private fun start() {
         val work = WorkManager.getInstance(context)
         val asked = runCatching {
             scheduler.schedule(
@@ -189,7 +228,7 @@ class Downloads(
             .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly()) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
-        work.enqueueUniqueWork("downloads", if (resuming) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+        work.enqueueUniqueWork("downloads", ExistingWorkPolicy.REPLACE, request)
     }
 
     /** How many songs are waiting or being fetched. */
@@ -322,14 +361,26 @@ class Downloads(
     }
 
     /** Reads the index; a download in progress when the app stopped is queued again. */
-    private fun read(): Map<String, Download> = runCatching {
-        val listed = decodeDownloads(index.readText()).also { indexRead = true }
-        val changed = if (changes.exists()) changes.readLines().flatMap { runCatching { decodeDownloads(it) }.getOrDefault(emptyList()) } else emptyList()
-        withChanges(listed, changed).associateBy { it.track.id }.mapValues { (_, d) ->
+    private fun read(): Map<String, Download> {
+        val changed = runCatching { changes.readLines() }.getOrDefault(emptyList()).flatMap { runCatching { decodeDownloads(it) }.getOrDefault(emptyList()) }
+        val listed = runCatching { decodeDownloads(index.readText()) }.onSuccess { indexRead = true }.getOrElse {
+            // Damaged, or gone while there are songs: kept to look at, and made again from the files.
+            if (index.exists()) index.renameTo(File(dir, "index.json.damaged"))
+            downloadsIn(dir).also { remade = it.isNotEmpty() }
+        }
+        return withChanges(listed, changed).associateBy { it.track.id }.mapValues { (_, d) ->
             if (d.state == DownloadState.Downloading) d.copy(state = DownloadState.Queued) else d
         }
-    }.getOrDefault(emptyMap())
+    }
 }
+
+/** The finished downloads whose files are in [dir], with nothing known of them but their ids. */
+fun downloadsIn(dir: File): List<Download> = dir.listFiles().orEmpty()
+    .filter { it.isFile && it.length() > 0 && it.extension in setOf("webm", "m4a") }.sortedBy { it.lastModified() }
+    .map { file ->
+        val track = SongFields(file.nameWithoutExtension, "", "", null, null, -1).toTrack()
+        Download(track, DownloadState.Done, file.path, if (file.extension == "webm") "audio/webm" else "audio/mp4", progress = 1f)
+    }
 
 /** [listed] (the index) with each of [changed] in place of its earlier entry, latest last; ones no longer listed were taken out. */
 fun withChanges(listed: List<Download>, changed: List<Download>): List<Download> {

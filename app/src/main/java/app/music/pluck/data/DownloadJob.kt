@@ -49,7 +49,9 @@ class DownloadJob : JobService() {
     /** Android stopped it (the connection went, say), to be started again later unless the user did. */
     override fun onStopJob(params: JobParameters): Boolean {
         work?.cancel()
-        return params.stopReason != JobParameters.STOP_REASON_USER
+        val byUser = params.stopReason == JobParameters.STOP_REASON_USER
+        if (byUser) (application as PluckApplication).downloads.stoppedByUser()
+        return !byUser
     }
 
     /** Shows the notification, saying [left] songs are left. */

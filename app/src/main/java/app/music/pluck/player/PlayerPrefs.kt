@@ -6,6 +6,9 @@ import android.content.Context
 class PlayerPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
 
+    /** What's only true of this phone, so it isn't backed up (data_extraction_rules.xml). */
+    private val phone = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
+
     /** Whether songs play from YouTube's smallest audio file, to use less mobile data. */
     var saveData: Boolean
         get() = prefs.getBoolean("saveData", false)
@@ -18,8 +21,8 @@ class PlayerPrefs(context: Context) {
 
     /** Whether Android has been asked for leave to show the downloads' notification. */
     var askedNotifications: Boolean
-        get() = prefs.getBoolean("askedNotifications", false)
-        set(value) = prefs.edit().putBoolean("askedNotifications", value).apply()
+        get() = phone.getBoolean("askedNotifications", false)
+        set(value) = phone.edit().putBoolean("askedNotifications", value).apply()
 
     /** Whether radio for the last song is added when the queue runs out, so music keeps going. */
     var radio: Boolean

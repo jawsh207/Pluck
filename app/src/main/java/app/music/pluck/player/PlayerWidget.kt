@@ -23,13 +23,14 @@ import app.music.pluck.R
 class PlayerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         // Placed (or redrawn by the launcher): shows what's playing, or the idle look.
-        val player = (context.applicationContext as PluckApplication).servicePlayer
+        val app = context.applicationContext as PluckApplication
+        val player = app.servicePlayer
         val item = player?.currentMediaItem
         show(
             context,
             item?.mediaMetadata?.title?.toString(),
             item?.mediaMetadata?.artist?.toString(),
-            player != null && isGoing(player),
+            player != null && (isGoing(player) || app.waitingForConnection.value),
             artworkFor(item?.mediaMetadata?.artworkUri?.toString()),
         )
     }
@@ -45,7 +46,7 @@ class PlayerWidget : AppWidgetProvider() {
                 // Nothing to control (the idle widget's buttons open the app instead).
                 if (player.mediaItemCount == 0) return
                 when (intent.action) {
-                    PLAY -> if (isGoing(player)) {
+                    PLAY -> if (isGoing(player) || app.waitingForConnection.value) {
                         player.pause()
                     } else {
                         // The queue had finished: from the top, as the app's own play button does.

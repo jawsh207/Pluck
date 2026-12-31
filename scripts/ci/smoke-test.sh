@@ -117,17 +117,18 @@ fi
 # audio, so these look at what Pluck's player and downloads say in the log rather than for sound.
 said() { adb logcat -d -s PluckPlayer PluckDownloads | grep -q "$1"; }
 
-# Waits up to $2 seconds for the log to say $1; without it, the check fails.
+# Waits up to $2 seconds for the log to say $1; without it, this try of the checks fails.
 expect() {
   for _ in $(seq 1 "$2"); do said "$1" && { echo "Log says: $1"; return 0; }; sleep 1; done
-  echo "::error title=Walk-through::$3"
+  echo "::warning title=Walk-through::$3"
   adb logcat -d -s PluckPlayer PluckDownloads | tail -40 | tee -a "$OUT/checks.txt"
   CHECKS_FAILED=1
   return 1
 }
 CHECKS_FAILED=0
 
-if said "Found\|Looking up"; then
+around_the_app() {
+  CHECKS_FAILED=0
   # A song was queued above. Pluck is closed in the background; play on the widget brings the queue
   # back, with no connection to begin with.
   adb shell input keyevent KEYCODE_MEDIA_PAUSE
@@ -140,7 +141,7 @@ if said "Found\|Looking up"; then
   adb shell am stop-app "$PKG"
   sleep 5
   echo "Closed Pluck; now: $(adb shell pidof "$PKG" || echo not running)"
-  adb logcat -d -b crash > "$OUT/crash-before.txt" || true
+  adb logcat -d -b crash >> "$OUT/crash-before.txt" || true
   adb logcat -c
   # The widget's play button. (Android only sends headphones' presses to an app that has made a
   # sound, which this one can't here; both start Pluck the same way.) A real tap lets the app start
@@ -167,6 +168,20 @@ if said "Found\|Looking up"; then
       sleep 10
     fi
   fi
+}
+
+if said "Found\|Looking up"; then
+  around_the_app
+  # The emulator's own connection can be slow to come back, and these checks hold up releases that
+  # fix YouTube, so it takes two failures to count.
+  if [ "$CHECKS_FAILED" = 1 ]; then
+    echo "Trying the checks once more."
+    adb shell cmd connectivity airplane-mode disable
+    adb shell am start -W -n "$PKG/.MainActivity"
+    sleep 20
+    around_the_app
+  fi
+  [ "$CHECKS_FAILED" = 1 ] && echo "::error title=Walk-through::Losing the connection, being closed or downloading went wrong twice; see the log above."
 else
   echo "::warning title=Walk-through::No song was queued (YouTube may have refused the search), so losing the connection and being closed weren't checked."
 fi

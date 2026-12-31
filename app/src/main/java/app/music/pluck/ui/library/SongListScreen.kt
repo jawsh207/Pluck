@@ -71,6 +71,20 @@ fun LikedScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable ()
     )
 }
 
+/** What the [count] songs still to download are doing: "3 downloading", "3 waiting for Wi-Fi", "3 paused"… */
+@Composable
+fun downloadsLeft(downloads: Downloads, count: Int): String {
+    val stopped by downloads.stopped.collectAsState()
+    val states by remember { downloads.states }.collectAsState(initial = emptyMap())
+    val text = when {
+        DownloadState.Downloading in states.values -> R.string.downloading_count
+        stopped -> R.string.downloads_paused_count
+        downloads.waitingForWifi() -> R.string.downloads_wifi_count
+        else -> R.string.downloads_waiting_count
+    }
+    return stringResource(text, count)
+}
+
 /**
  * Downloads: the songs kept on the phone for offline listening, with Play and Shuffle. Each
  * song's menu can remove its download. Under them are the songs still waiting or downloading, which
@@ -87,6 +101,7 @@ fun DownloadsScreen(downloads: Downloads, onBack: () -> Unit, miniPlayer: @Compo
             all.values.filter { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }.map { it.track }
         }.distinctUntilChanged()
     }.collectAsState(initial = emptyList())
+    val stopped by downloads.stopped.collectAsState()
     val trackActions = LocalTrackActions.current
     val messenger = LocalMessenger.current
     val cancelled = stringResource(R.string.downloads_cancelled)
@@ -106,11 +121,14 @@ fun DownloadsScreen(downloads: Downloads, onBack: () -> Unit, miniPlayer: @Compo
                 if (waiting.isNotEmpty()) {
                     item(key = "waiting") {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SectionHeader(stringResource(R.string.downloading_count, waiting.size), Modifier.weight(1f))
+                            SectionHeader(downloadsLeft(downloads, waiting.size), Modifier.weight(1f))
+                            if (stopped) {
+                                TextButton(onClick = downloads::resume, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.resume)) }
+                            }
                             TextButton(
                                 onClick = {
-                                    val stopped = downloads.cancelWaiting()
-                                    messenger.show(cancelled, undo) { downloads.enqueue(stopped) }
+                                    val taken = downloads.cancelWaiting()
+                                    messenger.show(cancelled, undo) { downloads.enqueue(taken) }
                                 },
                                 modifier = Modifier.padding(top = 12.dp),
                             ) { Text(stringResource(R.string.cancel_all)) }

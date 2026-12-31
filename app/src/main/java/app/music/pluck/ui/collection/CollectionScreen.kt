@@ -184,7 +184,7 @@ private const val MOST_KEPT = 8
 
 /**
  * The albums and playlists opened lately, so going back to one finds every song that had loaded.
- * Kept by the app's frame; loads run on its [scope].
+ * Kept for as long as the app is open ([app.music.pluck.ui.KeptLists]); loads run on its [scope].
  */
 class CollectionStates(private val source: MusicSource, private val scope: CoroutineScope) {
     private class Kept(val state: CollectionState, val at: Long)
