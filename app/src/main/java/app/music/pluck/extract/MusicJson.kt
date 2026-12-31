@@ -270,8 +270,7 @@ internal fun JsonElement.albumPage(url: String, album: Boolean = true): Collecti
         if (album) row.songRow(artist, creditedUrl, artwork) else row.songRow()
     }
     // A playlist's song count, when the header says ("123 songs • 7 hours").
-    val count = header.at("secondSubtitle").text()?.let { Regex("^([\\d,.]+)").find(it)?.groupValues?.get(1) }
-        ?.filter(Char::isDigit)?.toLongOrNull()
+    val count = songCountIn(header.at("secondSubtitle").text())
     return Collection(
         url = url,
         title = title,
@@ -280,6 +279,17 @@ internal fun JsonElement.albumPage(url: String, album: Boolean = true): Collecti
         trackCount = count ?: tracks.size.toLong(),
         tracks = Results(tracks, shelf?.nextShelvesToken()?.let { NextPage(MusicToken(it)) }),
     )
+}
+
+/**
+ * How many songs a playlist's or album's details line says it has ("123 songs • 7 hours"), or null.
+ * Public playlists say how often they've been viewed first ("1.2M views • 123 songs • 7 hours"), so
+ * it's found by where it comes, before the length, which works in every language.
+ */
+internal fun songCountIn(details: String?): Long? {
+    val parts = details?.split('•') ?: return null
+    val songs = if (parts.size >= 3) parts[parts.size - 2] else parts[0]
+    return Regex("\\d[\\d,.\\s\\u00A0\\u202F]*").find(songs)?.value?.filter(Char::isDigit)?.toLongOrNull()
 }
 
 /** Where a part of a YouTube Music list carries on: its continuation token. */

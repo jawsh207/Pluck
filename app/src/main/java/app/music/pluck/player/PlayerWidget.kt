@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.RemoteViews
+import androidx.media3.common.Player
 import app.music.pluck.MainActivity
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
@@ -26,8 +27,8 @@ class PlayerWidget : AppWidgetProvider() {
             context,
             item?.mediaMetadata?.title?.toString(),
             item?.mediaMetadata?.artist?.toString(),
-            player?.playWhenReady == true,
-            null,
+            player != null && isGoing(player),
+            artworkFor(item?.mediaMetadata?.artworkUri?.toString()),
         )
     }
 
@@ -39,7 +40,14 @@ class PlayerWidget : AppWidgetProvider() {
                 // Nothing to control (the idle widget's buttons open the app instead).
                 if (player == null || player.mediaItemCount == 0) return
                 when (intent.action) {
-                    PLAY -> if (player.playWhenReady) player.pause() else { player.prepare(); player.play() }
+                    PLAY -> if (isGoing(player)) {
+                        player.pause()
+                    } else {
+                        // The queue had finished: from the top, as the app's own play button does.
+                        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                        player.prepare()
+                        player.play()
+                    }
                     NEXT -> player.seekToNext()
                     PREVIOUS -> player.seekToPrevious()
                 }
@@ -53,6 +61,21 @@ class PlayerWidget : AppWidgetProvider() {
         private const val PLAY = "app.music.pluck.widget.PLAY"
         private const val NEXT = "app.music.pluck.widget.NEXT"
         private const val PREVIOUS = "app.music.pluck.widget.PREVIOUS"
+
+        /** The last artwork loaded and its address, so redrawing for the same song doesn't blank it. */
+        @Volatile private var artwork: Pair<String, Bitmap>? = null
+
+        /** Keeps [bitmap] as the artwork at [url]. */
+        fun keepArtwork(url: String, bitmap: Bitmap) {
+            artwork = url to bitmap
+        }
+
+        /** The artwork at [url], if it's the one last loaded. */
+        fun artworkFor(url: String?): Bitmap? = artwork?.takeIf { it.first == url }?.second
+
+        /** Whether [player] is playing or about to, so the button pauses; not once it finished or failed. */
+        fun isGoing(player: Player): Boolean =
+            player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
 
         /**
          * Redraws every placed widget with [title] and [artist] (the idle look when null), the

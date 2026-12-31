@@ -82,9 +82,10 @@ fun LibraryTab(
     val artists by remember { library.followedArtists() }.collectAsState(initial = emptyList())
     var naming by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    val downloaded by downloads.all.collectAsState()
-    val doneCount = downloaded.values.count { it.state == DownloadState.Done }
-    val pending = downloaded.values.count { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }
+    val downloaded by remember { downloads.states }.collectAsState(initial = emptyMap())
+    val doneCount = downloaded.values.count { it == DownloadState.Done }
+    val failedCount = downloaded.values.count { it == DownloadState.Failed }
+    val pending = downloaded.size - doneCount - failedCount
 
     LazyColumn(modifier.fillMaxSize(), state = rememberTopListState(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item(key = "liked") {
@@ -105,6 +106,7 @@ fun LibraryTab(
                 listOfNotNull(
                     pluralStringResource(R.plurals.song_count, doneCount, doneCount.toString()),
                     if (pending > 0) stringResource(R.string.downloading_count, pending) else null,
+                    if (failedCount > 0) stringResource(R.string.downloads_failed_count, failedCount) else null,
                 ).joinToString(" · "),
                 onOpenDownloads,
             )

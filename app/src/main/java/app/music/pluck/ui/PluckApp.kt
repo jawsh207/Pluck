@@ -81,6 +81,7 @@ import app.music.pluck.data.Library
 import app.music.pluck.extract.ArtistSummary
 import app.music.pluck.extract.CollectionSummary
 import app.music.pluck.extract.MusicItem
+import app.music.pluck.extract.SourceException
 import app.music.pluck.extract.Track
 import app.music.pluck.player.LocalPlayer
 import app.music.pluck.player.LocalPlayerState
@@ -90,22 +91,21 @@ import app.music.pluck.player.rememberPlayerState
 import app.music.pluck.player.savedQueueOf
 import app.music.pluck.ui.artist.ArtistScreen
 import app.music.pluck.ui.collection.CollectionScreen
+import app.music.pluck.ui.collection.CollectionStates
 import app.music.pluck.ui.components.BottomBar
 import app.music.pluck.ui.components.ItemMenuSheet
 import app.music.pluck.ui.components.ItemMenuTarget
+import app.music.pluck.ui.components.LocalDownloads
 import app.music.pluck.ui.components.LocalHidden
 import app.music.pluck.ui.components.LocalItemMenu
 import app.music.pluck.ui.components.LocalLikedIds
-import app.music.pluck.ui.components.LocalScrollToTop
-import app.music.pluck.ui.components.LocalTrackActions
-import app.music.pluck.ui.components.LocalDownloads
-import app.music.pluck.ui.components.LocalShowVideos
 import app.music.pluck.ui.components.LocalMiniPlayerSpot
-import app.music.pluck.ui.components.MiniPlayerSpot
-import app.music.pluck.ui.library.DownloadsScreen
-import app.music.pluck.ui.settings.EqualizerScreen
+import app.music.pluck.ui.components.LocalScrollToTop
+import app.music.pluck.ui.components.LocalShowVideos
+import app.music.pluck.ui.components.LocalTrackActions
 import app.music.pluck.ui.components.MiniPlayer
 import app.music.pluck.ui.components.MiniPlayerPull
+import app.music.pluck.ui.components.MiniPlayerSpot
 import app.music.pluck.ui.components.SearchPill
 import app.music.pluck.ui.components.TrackActions
 import app.music.pluck.ui.explore.ExploreTab
@@ -114,12 +114,15 @@ import app.music.pluck.ui.home.HomeTab
 import app.music.pluck.ui.home.ShelvesState
 import app.music.pluck.ui.library.AddToPlaylistSheet
 import app.music.pluck.ui.library.AutoPlaylistScreen
+import app.music.pluck.ui.library.DownloadsScreen
 import app.music.pluck.ui.library.HistoryScreen
 import app.music.pluck.ui.library.LibraryTab
 import app.music.pluck.ui.library.LikedScreen
 import app.music.pluck.ui.library.MyPlaylistScreen
 import app.music.pluck.ui.player.NowPlayingScreen
 import app.music.pluck.ui.search.SearchScreen
+import app.music.pluck.ui.search.SearchState
+import app.music.pluck.ui.settings.EqualizerScreen
 import app.music.pluck.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -177,6 +180,8 @@ fun PluckApp() {
     // The card whose menu is open, from a long press on it.
     var itemMenu by remember { mutableStateOf<ItemMenuTarget?>(null) }
     val hidden by app.notInterested.hidden.collectAsState()
+    // Pulled down with no connection, say: the rows shown stay, and this says why nothing changed.
+    val refreshFailed: (SourceException) -> Unit = { messenger.show(context.getString(R.string.refresh_failed, it.message.orEmpty())) }
     // Home's rows (made from the user's music) and Explore's (YouTube Music's own), kept while the
     // app runs so switching tabs or screens doesn't reload them, and on the phone so the next
     // launch shows them at once.
@@ -192,9 +197,13 @@ fun PluckApp() {
                 genre = { context.getString(R.string.for_you_genre, it) },
             ),
         )
-        ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5), app.notInterested.current()) }, scope, freshFor = 3 * 60 * 60_000L)
+        ShelvesState("for-you", app.shelfCache, { forYou.make(library.taste().first(), library.ownPlaylists(5), app.notInterested.current()) }, scope, freshFor = 3 * 60 * 60_000L, onRefreshFailed = refreshFailed)
     }
-    val exploreShelves = remember { ShelvesState("explore-page", app.shelfCache, { explorePage(app.source) }, scope, freshFor = 30 * 60_000L) }
+    val exploreShelves = remember { ShelvesState("explore-page", app.shelfCache, { explorePage(app.source) }, scope, freshFor = 30 * 60_000L, onRefreshFailed = refreshFailed) }
+    // Search results and the albums and playlists opened lately, kept here so coming back to one
+    // finds everything that had loaded, at the same place.
+    val searchState = remember { SearchState(app.source, scope) }
+    val collectionStates = remember { CollectionStates(app.source, scope) }
     val notConnected = stringResource(R.string.player_not_ready)
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
@@ -228,7 +237,7 @@ fun PluckApp() {
             override fun removeDownload(videoId: String) = app.downloads.remove(videoId)
         }
     }
-    val downloaded by app.downloads.all.collectAsState()
+    val downloaded by remember { app.downloads.states }.collectAsState(initial = emptyMap())
     val miniPlayerSpot = remember { MiniPlayerSpot() }
     val openItem: (MusicItem) -> Unit = { item ->
         when (item) {
@@ -311,11 +320,11 @@ fun PluckApp() {
                 onOpenItem = openItem,
                 miniPlayer = miniPlayer,
             )
-            Screen.Search -> SearchScreen(source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
+            Screen.Search -> SearchScreen(state = searchState, source = app.source, library = library, onBack = back, onOpen = openItem, miniPlayer = miniPlayer)
             Screen.Settings -> SettingsScreen(app, onBack = back, onEqualizer = { open(Screen.Equalizer) })
             Screen.Equalizer -> EqualizerScreen(app, onBack = back)
             Screen.Downloads -> DownloadsScreen(app.downloads, onBack = back, miniPlayer = miniPlayer)
-            is Screen.Collection -> CollectionScreen(url = screen.url, source = app.source, library = library, onBack = back, miniPlayer = miniPlayer)
+            is Screen.Collection -> CollectionScreen(url = screen.url, states = collectionStates, library = library, onBack = back, miniPlayer = miniPlayer)
             is Screen.Artist -> ArtistScreen(
                 url = screen.url,
                 source = app.source,

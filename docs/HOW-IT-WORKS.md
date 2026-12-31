@@ -29,7 +29,8 @@ artists and past searches) is kept on the phone, in a database that goes with An
 The app keeps a stack of screens, with Home at the bottom (`ui/Navigation.kt`, shown by
 `ui/PluckApp.kt`, which is Siphon's frame). Opening a screen puts it on top, sliding in on a
 spring; Back takes it off, and the back gesture shrinks the screen as it's dragged (predictive
-back). A covered screen keeps its scroll position and typed text. The three tabs can be swiped
+back). A covered screen keeps its scroll position and typed text, and search results,
+albums and playlists keep every song that had loaded. The three tabs can be swiped
 between, and tapping the open tab again takes it back to the top
 (`ui/components/ScrollToTop.kt`). Settings rows are Siphon's (`ui/components/Rows.kt`).
 
@@ -151,10 +152,14 @@ going online first.
   playlists of them.
 - **Library files** (`data/LibraryFiles.kt`): Export library in Settings writes liked songs,
   your playlists, saved albums and playlists and followed artists to a JSON file you pick;
-  Import library adds one back (nothing already here is removed). History isn't included.
+  Import library adds one back (nothing already here is removed, songs already liked keep their
+  dates, and a playlist that's already here with the same songs isn't added twice). History isn't included.
 - **Downloads** (`data/Downloads.kt`): a song's best audio file fetched for offline listening
-  into the app's own files, in pieces like streaming, by a WorkManager job that waits for a
-  connection and picks up where it stopped. The index of downloads is a JSON file beside them.
+  into the app's own files, in pieces like streaming (`data/PieceFetcher.kt`), by a WorkManager job
+  that waits for a connection. If YouTube stops accepting a song's address part way, a fresh one is
+  looked up. A dropped connection, or YouTube blocking, puts the song back in the queue for later;
+  one that can't be downloaded is listed on the Downloads page to try again. A file is only kept if
+  all of it came. The index of downloads is a JSON file beside them.
 
 Raising the database's version needs a migration that keeps everyone's library; the layout of
 each version is kept in `app/schemas`.
@@ -168,9 +173,13 @@ Recently played, Downloads and playlists (automatic ones and yours) to browse, a
 queues the whole list. The notification has a heart that likes the song playing, and follows
 likes made in the app.
 The home-screen widget (`player/PlayerWidget.kt`) shows what's playing and sends previous,
-play/pause and next to it. The screens talk to it through a connection (`player/PlayerConnection.kt`) and
+play/pause and next to it. Play on headphones or in a car carries on with the last queue even after Android
+has closed Pluck (`player/ResumeReceiver.kt`). The screens talk to it through a connection (`player/PlayerConnection.kt`) and
 follow it through `player/PlayerState.kt`, which also has the queue actions (play a list, play
 next, add to queue, shuffle, repeat).
+
+With shuffle on (`player/QueueOrder.kt`), the song playing comes first and every other song in the
+queue plays once after it. Play next still plays next, and songs added to the queue play last.
 
 A queued song carries only its id, title, artist and artwork (`player/QueueItems.kt`). The
 address of its audio is looked up just before it plays, or a little before the song ahead of it
@@ -193,7 +202,7 @@ again at once and the rest is loaded from the fresh address, while what's alread
 playing (`player/FreshAddresses.kt`). A refused address isn't asked again. When it asks to confirm we're not a bot (it does
 now and then after several songs), the song is asked for again after 3 and then 8 seconds, and a
 song in the song cache plays from there. If a song fails to load or play, or stays loading for
-15 seconds, its address is looked up again and it carries on from the same spot; if it fails
+15 seconds (not counting the waits above), its address is looked up again and it carries on from the same spot; if it fails
 again it's skipped. Pressing play after an error, or moving to another song, really tries again:
 a failed lookup is started afresh rather than the old failure being reported again. The error
 shown is the real reason when the lookup failed, or the player's error number otherwise. If
@@ -228,7 +237,7 @@ The service also keeps the queue going:
 - If YouTube refuses a song's address because it expired, the address is looked up again and
   the song carries on where it stopped.
 - If YouTube won't play a song at all and there's another after it, that one plays instead.
-- When the last song in the queue starts, YouTube Music's radio for it is added after it (what
+- When the last song to play starts, YouTube Music's radio for it is added after it (what
   YouTube Music's own "up next" fills with). Songs already in the queue aren't added again.
   Radio isn't added while repeat is on. Plain YouTube's suggested videos are never used, since
   they aren't all music.
@@ -277,6 +286,7 @@ extractor couldn't read.
 | Screenshots | By hand: opens the app on an emulator, saves each main screen and pushes the pictures to the `screenshots` branch for a look before they're used | `.github/workflows/screenshots.yml`, `scripts/ci/screenshots.sh` |
 | Zapstore claim | Signs Zapstore's claim message with the release key, by hand from the Actions tab, so the Zapstore listing can be tied to this key | `.github/workflows/zapstore-claim.yml` |
 | Zapstore publish | By hand after each release: builds Zapstore's zsp tool with one added file that signs the app's claim with the release key and a patch that keeps a relay that is down from blocking the signer, then publishes the newest release to Zapstore, signed through a bunker from the `SIGN_WITH` secret | `.github/workflows/zapstore-publish.yml`, `scripts/ci/zapstore/ci_proof_signer.go`, `scripts/ci/zapstore/zsp-signer.patch` |
+| Signing | Gives the signing password only to the build commands, not to the actions around them | `scripts/ci/with-signing.sh` |
 | Code descriptions | Fails the build if code lacks a plain-words description | `scripts/check-docs.py` |
 
 ## Other files

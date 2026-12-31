@@ -40,7 +40,8 @@ fun ShelfRow(title: String, items: List<MusicItem>, suggested: Boolean = false, 
     // Music videos are left out when Settings hides them; a row left empty isn't shown.
     val showVideos = LocalShowVideos.current
     val hidden = LocalHidden.current
-    val shown = items.filterNot { (!showVideos && it is Track && it.isVideo) || (suggested && hidden.hides(it)) }
+    // The row needs each entry once, whatever YouTube Music lists.
+    val shown = items.filterNot { (!showVideos && it is Track && it.isVideo) || (suggested && hidden.hides(it)) }.distinctBy { it.url }
     if (shown.isEmpty()) return
     SectionHeader(title)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {

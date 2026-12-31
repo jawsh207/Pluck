@@ -72,6 +72,7 @@ import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
+import app.music.pluck.data.DownloadState
 import app.music.pluck.data.formatMillis
 import app.music.pluck.player.LocalPlayerState
 import app.music.pluck.player.PlayerState
@@ -110,7 +111,7 @@ fun NowPlayingScreen(pull: ScreenPull, onBack: () -> Unit, onOpenArtist: (String
     val track = remember(item) { item.toTrack() }
     val actions = LocalTrackActions.current
     val liked = track.id in LocalLikedIds.current
-    val downloaded = LocalDownloads.current[track.id] != null
+    val downloaded = LocalDownloads.current[track.id].let { it != null && it != DownloadState.Failed }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }

@@ -98,7 +98,7 @@ class ForYou(private val source: MusicSource, private val titles: ForYouTitles) 
         val genres = genresIn(featured.map { it.title }, GENRES).map { genre ->
             async {
                 val found = ask { source.search(genre, SearchFilter.Playlists).items }.orEmpty()
-                Shelf(titles.genre(genre), found.filterIsInstance<CollectionSummary>().filter { it.url !in inRow && it.url !in saved && !hidden.hides(it) }.take(ROW))
+                Shelf(titles.genre(genre), found.filterIsInstance<CollectionSummary>().distinctBy { it.url }.filter { it.url !in inRow && it.url !in saved && !hidden.hides(it) }.take(ROW))
             }
         }
         val more = read.map { page -> Shelf(titles.moreFrom(page.name), page.albums.ifEmpty { page.songs }.take(ROW)) }

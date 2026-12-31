@@ -189,9 +189,9 @@ fun MiniPlayer(onOpen: () -> Unit, onClose: () -> Unit, pull: MiniPlayerPull, mo
                     Icon(Icons.Rounded.Close, stringResource(R.string.close))
                 }
             }
-            val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(
-                progress = { progress },
+                // Read here, so only the line is redrawn as the song plays.
+                progress = { if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp).height(3.dp),
             )
         }

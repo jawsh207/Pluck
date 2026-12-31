@@ -85,7 +85,7 @@ fun EqualizerScreen(app: PluckApplication, onBack: () -> Unit) {
                                 label = { Text(name) },
                             )
                         }
-                        FilterChip(selected = preset == -1, enabled = on, onClick = {}, label = { Text(stringResource(R.string.equalizer_custom)) })
+                        FilterChip(selected = preset == -1, enabled = on, onClick = { preset = -1; effects.useOwnLevels() }, label = { Text(stringResource(R.string.equalizer_custom)) })
                     }
                 }
                 itemsIndexed(effects.bandFrequencies, key = { index, _ -> "band:$index" }) { index, hertz ->

@@ -2,6 +2,7 @@ package app.music.pluck.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
@@ -37,6 +38,10 @@ interface LikedDao {
     /** Likes a song (or likes it again, moving it to the top). */
     @Upsert
     suspend fun upsert(song: LikedSong)
+
+    /** Likes a song, unless it's liked already. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNew(song: LikedSong)
 
     /** Unlikes a song. */
     @Query("DELETE FROM liked WHERE videoId = :videoId")

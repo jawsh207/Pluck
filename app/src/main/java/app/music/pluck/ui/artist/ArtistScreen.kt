@@ -123,6 +123,8 @@ fun ArtistScreen(
             shown == null && failure != null -> ErrorState(failure, { attempt++ }, Modifier.padding(padding))
             shown == null -> Loading(Modifier.padding(padding))
             else -> LazyColumn(Modifier.fillMaxSize().padding(padding), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
+                // Music videos are left out when Settings hides them.
+                val songs = if (showVideos) shown.songs else shown.songs.filterNot { it.isVideo }
                 item(key = "header") {
                     PageHeader(
                         artwork = { Artwork(shown.pictureUrl, 160.dp, shape = CircleShape, person = true) },
@@ -130,13 +132,11 @@ fun ArtistScreen(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     PlayButtons(
-                        onPlay = { actions.play(shown.songs, 0) },
-                        onShuffle = { player?.play(shown.songs, shuffled = true) },
-                        enabled = shown.songs.isNotEmpty(),
+                        onPlay = { actions.play(songs, 0) },
+                        onShuffle = { player?.play(songs, shuffled = true) },
+                        enabled = songs.isNotEmpty(),
                     )
                 }
-                // Music videos are left out when Settings hides them.
-                val songs = if (showVideos) shown.songs else shown.songs.filterNot { it.isVideo }
                 if (songs.isNotEmpty()) {
                     item(key = "songs") {
                         Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

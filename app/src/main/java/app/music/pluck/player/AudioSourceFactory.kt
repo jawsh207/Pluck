@@ -19,16 +19,18 @@ import java.util.concurrent.ExecutorService
  * that looks up the song's audio file with [resolve] when the player gets to it, then plays it
  * through its DASH manifest, so it's fetched in small ranges the way YouTube's servers require,
  * or as a plain file when there's no manifest. The real source keeps the song's title and
- * artwork, so the notification shows them.
+ * artwork, so the notification shows them. [onWait] is told of each wait before a refused piece is
+ * asked for again.
  */
 class AudioSourceFactory(
     dataSourceFactory: DataSource.Factory,
     localDataSourceFactory: DataSource.Factory,
     private val executor: ExecutorService,
     private val resolve: (videoId: String) -> PlayableAudio,
+    onWait: (ms: Long) -> Unit = {},
 ) : MediaSource.Factory {
     // Waits and tries again when YouTube says "too many requests" (YouTubeRetryPolicy).
-    private val retry = YouTubeRetryPolicy()
+    private val retry = YouTubeRetryPolicy(onWait)
     private val progressive = ProgressiveMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(retry)
     private val dash = DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(retry)
     // Downloaded songs play from their file, past the song cache (they're kept already).

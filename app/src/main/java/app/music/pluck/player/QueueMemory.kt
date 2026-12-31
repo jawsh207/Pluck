@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ShuffleOrder
 import app.music.pluck.data.decodeTrack
 import app.music.pluck.data.encodeTrack
 import app.music.pluck.extract.Track
@@ -35,21 +34,21 @@ data class SavedQueue(
 
 /** What [player] has queued and where it is, or null with nothing queued. */
 fun savedQueueOf(player: Player): SavedQueue? {
-    val timeline = player.currentTimeline
-    if (timeline.isEmpty) return null
-    val order = if (player.shuffleModeEnabled) {
-        generateSequence(timeline.getFirstWindowIndex(true)) { timeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, true) }
-            .takeWhile { it != C.INDEX_UNSET }.take(timeline.windowCount).toList()
-    } else {
-        null
-    }
+    if (player.currentTimeline.isEmpty) return null
     return SavedQueue(
         tracks = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toTrack() },
         index = player.currentMediaItemIndex,
         positionMs = placeIn(player),
-        order = order,
+        order = if (player.shuffleModeEnabled) shuffledOrderOf(player) else null,
         repeatMode = player.repeatMode,
     )
+}
+
+/** The order [player]'s queue plays in when shuffled, as each song's place in the queue. */
+fun shuffledOrderOf(player: Player): List<Int> {
+    val timeline = player.currentTimeline
+    return generateSequence(timeline.getFirstWindowIndex(true)) { timeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, true) }
+        .takeWhile { it != C.INDEX_UNSET }.take(timeline.windowCount).toList()
 }
 
 /** How far into its song [player] is; the start once the queue has finished, so playing again isn't over at once. */
@@ -59,7 +58,7 @@ fun placeIn(player: Player): Long = if (player.playbackState == Player.STATE_END
 fun ExoPlayer.putBack(queue: SavedQueue) {
     setMediaItems(queue.tracks.map(::mediaItemFor), queue.index, queue.positionMs)
     // A new shuffle would bring round songs already played, so the old order comes back.
-    queue.order?.let { setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(it.toIntArray(), System.nanoTime())) }
+    queue.order?.let { setShuffleOrder(queueOrder(it)) }
     shuffleModeEnabled = queue.order != null
     repeatMode = queue.repeatMode
 }
@@ -107,15 +106,38 @@ class QueueMemory(context: Context, private val scope: CoroutineScope) {
     // One write at a time, in the order they were asked for, so an older queue never lands last.
     private val writer = Dispatchers.IO.limitedParallelism(1)
 
-    /** The queue last saved, or null. Reads a small file. */
+    // The songs as last read or written, so the file is only read once.
+    private var loaded = false
+    private var kept: SavedQueue? = null
+
+    /** The kept songs, from the file the first time. */
+    @Synchronized
+    private fun songs(): SavedQueue? {
+        if (!loaded) {
+            kept = runCatching { decodeQueue(file.readText()) }.getOrNull()
+            loaded = true
+        }
+        return kept
+    }
+
+    /** Reads the file ahead of [read], off the main thread, since a long queue takes a moment. */
+    fun preload() {
+        songs()
+    }
+
+    /** The queue last saved, or null. */
     fun read(): SavedQueue? {
-        val queue = runCatching { decodeQueue(file.readText()) }.getOrNull() ?: return null
+        val queue = songs() ?: return null
         val id = place.getString("song", null) ?: return queue
         return atPlace(queue, place.getInt("index", 0), id, place.getLong("position", 0))
     }
 
     /** Saves [queue], or forgets the last one when there's nothing queued. */
     fun write(queue: SavedQueue?) {
+        synchronized(this) {
+            kept = queue
+            loaded = true
+        }
         queue?.let { writePlace(it.index, it.tracks.getOrNull(it.index)?.id, it.positionMs) }
         scope.launch(writer) {
             runCatching {
