@@ -2,7 +2,7 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
-## 0.3.0
+## 0.2.1
 
 Shuffle plays every song, music carries on after a lost connection, and downloads are far more
 dependable.
