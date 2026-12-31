@@ -171,6 +171,22 @@
     <string name="downloaded">Downloaded</string>
     <string name="downloads">Downloads</string>
     <string name="downloading_count">%1$d downloading</string>
+    <string name="cancel_all">Cancel all</string>
+    <string name="downloads_cancelled">Downloads cancelled</string>
+    <string name="downloads_notification">Downloading songs</string>
+    <plurals name="downloads_left">
+        <item quantity="one">%1$d song left</item>
+        <item quantity="other">%1$d songs left</item>
+    </plurals>
+    <plurals name="download_many_title">
+        <item quantity="one">Download %1$d song?</item>
+        <item quantity="other">Download %1$d songs?</item>
+    </plurals>
+    <string name="download_many_wifi">They\'ll download over Wi-Fi. Library › Downloads shows how many are left, and can cancel them.</string>
+    <string name="download_many_any">This can use a lot of data. To only download over Wi-Fi, turn that on in Settings first. Library › Downloads shows how many are left, and can cancel them.</string>
+    <string name="settings_wifi_only">Download over Wi-Fi only</string>
+    <string name="settings_wifi_only_summary">Songs wait for a connection that isn\'t metered</string>
+    <string name="lyrics_unavailable">Lyrics can\'t be fetched right now</string>
     <string name="downloads_failed">Couldn\'t download</string>
     <string name="downloads_failed_count">%1$d failed</string>
     <plurals name="downloading_songs">

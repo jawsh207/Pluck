@@ -11,6 +11,16 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean("saveData", false)
         set(value) = prefs.edit().putBoolean("saveData", value).apply()
 
+    /** Whether songs are only downloaded over Wi-Fi (or another connection that isn't metered). */
+    var wifiOnlyDownloads: Boolean
+        get() = prefs.getBoolean("wifiOnlyDownloads", false)
+        set(value) = prefs.edit().putBoolean("wifiOnlyDownloads", value).apply()
+
+    /** Whether Android has been asked for leave to show the downloads' notification. */
+    var askedNotifications: Boolean
+        get() = prefs.getBoolean("askedNotifications", false)
+        set(value) = prefs.edit().putBoolean("askedNotifications", value).apply()
+
     /** Whether radio for the last song is added when the queue runs out, so music keeps going. */
     var radio: Boolean
         get() = prefs.getBoolean("radio", true)

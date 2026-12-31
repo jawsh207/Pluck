@@ -147,7 +147,7 @@ going online first.
   and Follow on an artist's.
 - **Past searches:** shown under the search field (all of them when it's empty), each with a
   cross to forget it.
-- **Importing a playlist** (`ui/library/ImportPlaylistDialog.kt`): Import on the Library tab
+- **Importing a playlist** (`ui/library/ImportPlaylistDialog.kt`, `ui/library/PlaylistImport.kt`): Import on the Library tab
   takes a YouTube or YouTube Music link (`collectionUrlFromLink` in `extract/MusicJson.kt` finds
   the playlist or album in it), reads every song a part at a time, and makes one of your own
   playlists of them.
@@ -156,11 +156,15 @@ going online first.
   Import library adds one back (nothing already here is removed, songs already liked keep their
   dates, and a playlist that's already here with the same songs isn't added twice). History isn't included.
 - **Downloads** (`data/Downloads.kt`): a song's best audio file fetched for offline listening
-  into the app's own files, in pieces like streaming (`data/PieceFetcher.kt`), by a WorkManager job
-  that waits for a connection. If YouTube stops accepting a song's address part way, a fresh one is
+  into the app's own files, in pieces like streaming (`data/PieceFetcher.kt`), by a
+  job that waits for a connection, or for Wi-Fi if Settings says so (`data/DownloadJob.kt`). It's
+  one the user asked for as far as Android is concerned, so it may carry on after they leave the
+  app, with a notification. Downloading 25 songs or more is asked about first, and the Downloads
+  page can cancel the ones waiting. If YouTube stops accepting a song's address part way, a fresh one is
   looked up. A dropped connection, or YouTube blocking, puts the song at the back of the
   queue for later, up to five times; one that can't be downloaded is listed on the Downloads page to try again. A file is only kept if
-  all of it came. The index of downloads is a JSON file beside them.
+  all of it came. The index of downloads is a JSON file beside them, with a second
+  file of how each song went since it was last written.
 
 Raising the database's version needs a migration that keeps everyone's library; the layout of
 each version is kept in `app/schemas`.
@@ -175,7 +179,7 @@ queues the whole list. Asked by voice to play something, it plays the best match
 it. Other apps can't read the library through it. The notification has a heart that likes the song playing, and follows
 likes made in the app.
 The home-screen widget (`player/PlayerWidget.kt`) shows what's playing and sends previous,
-play/pause and next to it. Play on headphones or in a car carries on with the last queue even after Android
+play/pause and next to it, starting it again if Android has closed it. Play on headphones or in a car carries on with the last queue even after Android
 has closed Pluck (`player/ResumeReceiver.kt`). The screens talk to it through a connection (`player/PlayerConnection.kt`) and
 follow it through `player/PlayerState.kt`, which also has the queue actions (play a list, play
 next, add to queue, shuffle, repeat).
@@ -209,7 +213,9 @@ again it's skipped. Pressing play after an error, or moving to another song, rea
 a failed lookup is started afresh rather than the old failure being reported again. The error
 shown is the real reason when the lookup failed, or the player's error number otherwise. If
 three songs in a row fail, playback stops and says so instead of skipping through the queue.
-When YouTube is blocking, a song plays from the song cache only if all of it is there. What goes
+When YouTube is blocking, a song plays from the song cache only if all of it is there. If the
+connection goes (`player/Connection.kt`), the song waits for up to ten minutes and carries on when
+it's back. What goes
 wrong is written to the playback log (`data/PlaybackLog.kt`, Settings → Playback log), which can
 be copied to report a problem.
 
@@ -284,7 +290,7 @@ extractor couldn't read.
 | Live tests | Checks the real YouTube Music still works | `app/src/test/java/app/music/pluck/extract/LiveYouTubeMusicTest.kt`, `.github/workflows/live-tests.yml`, `scripts/ci/live-tests.sh` |
 | Extractor updates | Every three hours, adopts and releases a new extractor release once the live tests pass, or opens an issue (closed by itself once that version or a newer one is in use). Releases that change nothing for YouTube are skipped | `.github/workflows/extractor-update.yml`, `scripts/ci/extractor-changes.sh`, `.github/workflows/auto-release.yml` |
 | Other libraries | Dependabot opens updates weekly; they merge once the build and emulator walk-through pass (updates of the GitHub Actions need the `MERGE_TOKEN` secret) | `.github/dependabot.yml`, `.github/workflows/dependabot-merge.yml` |
-| Emulator walk-through | Every tab, Settings, a search and a song playing, on the shrunk APK, before any release | `scripts/ci/smoke-test.sh` |
+| Emulator walk-through | Every tab, Settings, a search and a song playing, losing the connection, being closed in the background and a download, on the shrunk APK, before any release | `scripts/ci/smoke-test.sh` |
 | Nightly check | Tests the latest release; ships a hotfix from the extractor's development branch if one works, or opens an issue | `.github/workflows/youtube-check.yml`, `scripts/ci/extractor-at.sh`, `scripts/ci/warm-jitpack.sh` |
 | Releases | Bumps the version, writes notes, builds, signs, checks it opens, publishes | `.github/workflows/release.yml` |
 | Screenshots | By hand: opens the app on an emulator, saves each main screen and pushes the pictures to the `screenshots` branch for a look before they're used | `.github/workflows/screenshots.yml`, `scripts/ci/screenshots.sh` |

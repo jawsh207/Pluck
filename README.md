@@ -71,7 +71,8 @@ Early. Done so far:
 - **Less data:** songs heard recently are kept (up to 512 MB), so replays start at once and use
   no data.
 - **Downloads** for offline listening: any song, album or playlist, fetched in the background
-  when there's a connection, with their own list in Library.
+  when there's a connection (or only on Wi-Fi), with their own list in Library, where the ones
+  still waiting can be cancelled.
 - **Home-screen widget** with what's playing, previous, play/pause and next.
 - **Android Auto:** Liked songs, Recently played, Downloads and your playlists to browse and
   play in the car.
@@ -152,8 +153,8 @@ No outside service or app is needed: it's all GitHub Actions and Dependabot, whi
 into GitHub.
 
 Releases only happen when the live YouTube Music tests pass and the release APK, shrunk by R8,
-gets through a walk-through on an emulator (every tab, Settings, a search and a song playing,
-`scripts/ci/smoke-test.sh`) without crashing. The same check runs for a shrunk test build: Build
+gets through a walk-through on an emulator (every tab, Settings, a search and a song playing, losing the connection, and being closed in the
+background, `scripts/ci/smoke-test.sh`) without crashing. The same check runs for a shrunk test build: Build
 APK → Run workflow with "Shrunk test build" ticked. YouTube won't give songs' audio to GitHub's
 servers, so on those the tests check everything except playback; to check playback as well, run
 them on a computer at home (CONTRIBUTING.md, "Where the live tests run"). Earlier releases stay
@@ -165,6 +166,10 @@ on the Releases page. CONTRIBUTING.md has the details.
 - **Foreground service and wake lock:** to keep playing with the screen off or the app in the
   background. The playback notification is a media notification, which Android shows without
   asking for the notification permission.
+- **Network state:** to carry on by itself when a lost connection comes back.
+- **User-initiated jobs and notifications:** downloads keep going after you leave the app, with a
+  notification saying how many songs are left. Android asks about it at the first download; they
+  download either way.
 - **Modify audio settings:** for the equalizer and volume levelling, which change only Pluck's
   own sound.
 

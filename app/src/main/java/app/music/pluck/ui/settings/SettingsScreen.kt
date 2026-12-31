@@ -1,5 +1,9 @@
 package app.music.pluck.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,16 +12,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DataSaverOn
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Equalizer
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Radio
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.YoutubeSearchedFor
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -38,36 +50,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.music.pluck.BuildConfig
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
-import android.content.ClipData
-import android.content.ClipboardManager
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.ui.text.font.FontFamily
 import app.music.pluck.data.decodeLibrary
 import app.music.pluck.data.encodeLibrary
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.OndemandVideo
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import app.music.pluck.ui.LocalMessenger
 import app.music.pluck.ui.components.ListRow
 import app.music.pluck.ui.components.SEGMENT_GAP
 import app.music.pluck.ui.components.SectionHeader
 import app.music.pluck.ui.components.segmentShape
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where Pluck's source code is published. */
 private const val SOURCE_URL = "https://github.com/jawsh207/Pluck"
@@ -77,7 +78,7 @@ private enum class Dialog { ClearHistory, ClearSearches, ClearCache, Hidden, Pla
 
 /**
  * The app's settings, opened from the gear in the search bar, as grouped lists like Siphon's and
- * Gallery's: Playback (save data, radio when the queue ends, even out volume, music videos, the
+ * Gallery's: Playback (save data, downloads over Wi-Fi only, radio when the queue ends, even out volume, music videos, the
  * equalizer, clearing the song cache), Library (export it to a file, import one), History (keep
  * it, clear it, clear searches) and About (version, YouTube support version, source code,
  * licences). Each change is saved at once.
@@ -94,6 +95,12 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
     var keepHistory by remember { mutableStateOf(player.keepHistory) }
     val hidden by remember { app.notInterested.all }.collectAsState(initial = emptyList())
     var levelVolume by remember { mutableStateOf(player.levelVolume) }
+    var wifiOnly by remember { mutableStateOf(player.wifiOnlyDownloads) }
+    fun setWifiOnly(on: Boolean) {
+        wifiOnly = on
+        player.wifiOnlyDownloads = on
+        app.downloads.connectionChoiceChanged()
+    }
     fun setRadio(on: Boolean) {
         radio = on
         player.radio = on
@@ -162,15 +169,23 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
             item(key = "playback") { SectionHeader(stringResource(R.string.settings_playback)) }
             item(key = "save-data") {
                 ListRow(
-                    Icons.Outlined.DataSaverOn, stringResource(R.string.settings_save_data), segmentShape(0, 6), row,
+                    Icons.Outlined.DataSaverOn, stringResource(R.string.settings_save_data), segmentShape(0, 7), row,
                     summary = stringResource(R.string.settings_save_data_summary),
                     onClick = { saveData = !saveData; player.saveData = saveData },
                     trailing = { Switch(checked = saveData, onCheckedChange = { saveData = it; player.saveData = it }) },
                 )
             }
+            item(key = "wifi-only") {
+                ListRow(
+                    Icons.Outlined.Wifi, stringResource(R.string.settings_wifi_only), segmentShape(1, 7), row,
+                    summary = stringResource(R.string.settings_wifi_only_summary),
+                    onClick = { setWifiOnly(!wifiOnly) },
+                    trailing = { Switch(checked = wifiOnly, onCheckedChange = ::setWifiOnly) },
+                )
+            }
             item(key = "radio") {
                 ListRow(
-                    Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(1, 6), row,
+                    Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(2, 7), row,
                     summary = stringResource(R.string.settings_radio_summary),
                     onClick = { setRadio(!radio) },
                     trailing = { Switch(checked = radio, onCheckedChange = ::setRadio) },
@@ -178,7 +193,7 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
             }
             item(key = "level") {
                 ListRow(
-                    Icons.Outlined.GraphicEq, stringResource(R.string.settings_level), segmentShape(2, 6), row,
+                    Icons.Outlined.GraphicEq, stringResource(R.string.settings_level), segmentShape(3, 7), row,
                     summary = stringResource(R.string.settings_level_summary),
                     onClick = { setLevel(!levelVolume) },
                     trailing = { Switch(checked = levelVolume, onCheckedChange = ::setLevel) },
@@ -186,7 +201,7 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
             }
             item(key = "videos") {
                 ListRow(
-                    Icons.Outlined.OndemandVideo, stringResource(R.string.settings_videos), segmentShape(3, 6), row,
+                    Icons.Outlined.OndemandVideo, stringResource(R.string.settings_videos), segmentShape(4, 7), row,
                     summary = stringResource(R.string.settings_videos_summary),
                     onClick = { showVideos = !showVideos; player.showVideos = showVideos },
                     trailing = { Switch(checked = showVideos, onCheckedChange = { showVideos = it; player.showVideos = it }) },
@@ -194,14 +209,14 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
             }
             item(key = "equalizer") {
                 ListRow(
-                    Icons.Outlined.Equalizer, stringResource(R.string.equalizer), segmentShape(4, 6), row,
+                    Icons.Outlined.Equalizer, stringResource(R.string.equalizer), segmentShape(5, 7), row,
                     summary = stringResource(if (player.equalizerOn) R.string.equalizer_summary_on else R.string.equalizer_summary_off),
                     onClick = onEqualizer,
                 )
             }
             item(key = "cache") {
                 ListRow(
-                    Icons.Outlined.Storage, stringResource(R.string.settings_cache), segmentShape(5, 6), row,
+                    Icons.Outlined.Storage, stringResource(R.string.settings_cache), segmentShape(6, 7), row,
                     summary = stringResource(R.string.settings_cache_summary),
                     onClick = { dialog = Dialog.ClearCache },
                 )

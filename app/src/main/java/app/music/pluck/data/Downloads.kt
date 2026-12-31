@@ -1,15 +1,16 @@
 package app.music.pluck.data
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkerParameters
-import app.music.pluck.PluckApplication
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.PlayableAudio
 import app.music.pluck.extract.SourceException
@@ -18,6 +19,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,17 +66,34 @@ data class Download(
     val progress: Float = 0f,
 )
 
+/** The [DownloadJob]'s number, in a list of its own. */
+private const val JOB = 1
+
+/** Roughly how big a song is, for Android to plan the transfer by. */
+private const val SONG_BYTES = 4L * 1024 * 1024
+
 /**
  * Songs downloaded for offline listening, kept in the app's own files (`downloads/`), with an
  * index of them (`downloads/index.json`). [enqueue] adds songs and starts a background job
- * ([DownloadWorker], which waits for a connection); each song's best audio file is fetched in
- * pieces, the way YouTube's servers require ([fetchInPieces]), to a side file that's renamed when complete. The
- * player plays a downloaded song from its file, without asking YouTube. If the job is stopped
- * (the phone restarting, say), the rest are fetched next time.
+ * ([DownloadJob], which waits for a connection, or for Wi-Fi if [wifiOnly] says so); each song's
+ * best audio file is fetched in pieces, the way YouTube's servers require ([fetchInPieces]), to a
+ * side file that's renamed when complete. The player plays a downloaded song from its file,
+ * without asking YouTube. If the job is stopped (the phone restarting, say), the rest are fetched
+ * next time.
+ *
+ * The index can be long, so it's only written whole when songs are added or taken out. How each
+ * song went is added to the end of a second file (`changes.jsonl`), and the two are put together
+ * when the app starts.
  */
-class Downloads(private val context: Context, private val client: OkHttpClient, private val scope: CoroutineScope) {
+class Downloads(
+    private val context: Context,
+    private val client: OkHttpClient,
+    private val scope: CoroutineScope,
+    private val wifiOnly: () -> Boolean,
+) {
     private val dir = File(context.filesDir, "downloads")
     private val index = File(dir, "index.json")
+    private val changes = File(dir, "changes.jsonl")
 
     /** Whether the index was there and could be read. */
     private var indexRead = false
@@ -86,14 +105,18 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     /** Held while songs are fetched, so a job being stopped and the next one never overlap. */
     private val running = Mutex()
 
+    /** Whether something is already waiting to [follow] the run that's going. */
+    private val following = AtomicBoolean(false)
+
     init {
         // Files left behind by a song taken out as it downloaded, or a stopped job. Not if the index
         // couldn't be read, since every download would look left behind.
         if (indexRead) {
             scope.launch(Dispatchers.IO) {
                 running.withLock { sweep() }
+                if (changes.exists()) save()
                 // Songs still waiting with no job left to fetch them.
-                if (state.value.values.any { it.state == DownloadState.Queued }) start(ExistingWorkPolicy.KEEP)
+                if (waiting() > 0) start(resuming = true)
             }
         }
     }
@@ -122,19 +145,68 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
         }
         scope.launch(Dispatchers.IO) {
             save()
-            // After a job that's going, which may be just finishing and miss these songs; in place
-            // of one that's waiting.
-            start(if (running.isLocked) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE)
+            follow()
         }
     }
 
-    /** Asks Android to run [DownloadWorker] once there's a connection; [policy] is for when it's been asked already. */
-    private fun start(policy: ExistingWorkPolicy) {
-        val work = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+    /** Starts a job for the waiting songs: at once, or after the run that's going, if it leaves any (it takes new ones too). */
+    private suspend fun follow() {
+        if (!following.compareAndSet(false, true)) return
+        running.withLock { following.set(false) }
+        if (waiting() > 0) start()
+    }
+
+    /** Asks for the waiting songs again on the connections allowed now, after the setting changes. */
+    fun connectionChoiceChanged() {
+        scope.launch(Dispatchers.IO) { if (waiting() > 0) start() }
+    }
+
+    /**
+     * Asks Android to run a [DownloadJob] once there's a connection, in place of any asked for
+     * before; or, when the app isn't on screen and it won't, a [DownloadWorker]. When only
+     * [resuming], one that's already been asked for is left as it is.
+     */
+    private fun start(resuming: Boolean = false) {
+        val scheduler = context.getSystemService(JobScheduler::class.java).forNamespace("downloads")
+        if (resuming && scheduler.getPendingJob(JOB) != null) return
+        val work = WorkManager.getInstance(context)
+        val asked = runCatching {
+            scheduler.schedule(
+                JobInfo.Builder(JOB, ComponentName(context, DownloadJob::class.java))
+                    .setUserInitiated(true)
+                    .setRequiredNetworkType(if (wifiOnly()) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+                    .setEstimatedNetworkBytes(waiting() * SONG_BYTES, JobInfo.NETWORK_BYTES_UNKNOWN.toLong())
+                    .setBackoffCriteria(60_000, JobInfo.BACKOFF_POLICY_LINEAR)
+                    .build(),
+            ) == JobScheduler.RESULT_SUCCESS
+        }.onFailure { Log.i("PluckDownloads", "Android won't start the transfer now", it) }.getOrDefault(false)
+        Log.i("PluckDownloads", if (asked) "Asked for a transfer of ${waiting()} songs" else "Asked for an ordinary job instead")
+        if (asked) {
+            work.cancelUniqueWork("downloads")
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly()) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork("downloads", policy, work)
+        work.enqueueUniqueWork("downloads", if (resuming) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /** How many songs are waiting or being fetched. */
+    fun waiting(): Int = countLeft(state.value)
+
+    /** [waiting], updating as it changes. */
+    val left: Flow<Int> = state.map(::countLeft).distinctUntilChanged()
+
+    private fun countLeft(all: Map<String, Download>) = all.values.count { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }
+
+    /** Takes out every song that hasn't been fetched yet (and stops the one that's being), and returns them. */
+    fun cancelWaiting(): List<Track> {
+        val stopped = state.value.values.filter { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }.map { it.track }
+        val ids = stopped.mapTo(HashSet()) { it.id }
+        state.update { now -> now.filterNot { (id, download) -> id in ids && download.state != DownloadState.Done } }
+        scope.launch(Dispatchers.IO) { save() }
+        return stopped
     }
 
     /** Takes a song out of the downloads, deleting its file. */
@@ -148,7 +220,7 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     }
 
     /**
-     * Fetches every queued song, one at a time. Run by [DownloadWorker]. If the connection drops,
+     * Fetches every queued song, one at a time. Run by [DownloadJob]. If the connection drops,
      * YouTube is blocking, or Android stops the job, the song goes back in the queue for the next
      * run. One put off like that goes behind the others, so it can't hold them up, and after
      * [MOST_TRIES] times it counts as failed, as does one that can't be fetched.
@@ -181,7 +253,6 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
                     set(id) { it.copy(state = DownloadState.Failed, progress = 0f) }
                 } else {
                     state.update { now -> now[id]?.let { (now - id) + (id to it.copy(state = DownloadState.Queued, progress = 0f)) } ?: now }
-                    save()
                 }
                 // Not the next song straight away: it would most likely go the same way.
                 if (passing) throw e
@@ -216,51 +287,54 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     private fun change(videoId: String, how: (Download) -> Download) =
         state.update { now -> now[videoId]?.let { now + (videoId to how(it)) } ?: now }
 
-    /** Changes one entry and saves the index. Called off the main thread. */
+    /** Changes one entry, and notes how it went if it's finished with. Called off the main thread. */
     private fun set(videoId: String, how: (Download) -> Download) {
         change(videoId, how)
-        save()
+        val download = state.value[videoId] ?: return
+        // One waiting or under way is queued again when the app starts, whichever the index says.
+        if (download.state == DownloadState.Done || download.state == DownloadState.Failed) note(download)
     }
 
-    /** Writes the index, via a side file so it's never half written. */
+    /** Adds [download], as it is now, to the end of the changes. */
+    @Synchronized
+    private fun note(download: Download) {
+        // On a line of its own even if the last one was cut short.
+        runCatching { changes.appendText("\n" + encodeDownloads(listOf(download))) }
+    }
+
+    /** Writes the whole index, via a side file so it's never half written, and starts the changes afresh. */
     @Synchronized
     private fun save() {
         runCatching {
             dir.mkdirs()
             val temp = File(dir, "index.json.tmp")
             temp.writeText(encodeDownloads(state.value.values.toList()))
-            temp.renameTo(index)
+            if (temp.renameTo(index)) changes.delete()
         }
     }
 
     /** Deletes files of songs that aren't in the downloads, and pieces of unfinished ones. */
     private fun sweep() {
         dir.listFiles()?.forEach { file ->
-            if (file.name.startsWith(index.name)) return@forEach
+            if (file.name.startsWith(index.name) || file == changes) return@forEach
             if (file.name.endsWith(".part") || file.name.substringBefore('.') !in state.value) file.delete()
         }
     }
 
     /** Reads the index; a download in progress when the app stopped is queued again. */
     private fun read(): Map<String, Download> = runCatching {
-        decodeDownloads(index.readText()).also { indexRead = true }.associateBy { it.track.id }.mapValues { (_, d) ->
+        val listed = decodeDownloads(index.readText()).also { indexRead = true }
+        val changed = if (changes.exists()) changes.readLines().flatMap { runCatching { decodeDownloads(it) }.getOrDefault(emptyList()) } else emptyList()
+        withChanges(listed, changed).associateBy { it.track.id }.mapValues { (_, d) ->
             if (d.state == DownloadState.Downloading) d.copy(state = DownloadState.Queued) else d
         }
     }.getOrDefault(emptyMap())
 }
 
-/** The background job that fetches queued downloads (see [Downloads]); it runs when there's a connection. */
-class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val app = applicationContext as PluckApplication
-        return try {
-            app.downloads.runQueue(app.source)
-            Result.success()
-        } catch (_: SourceException) {
-            // No connection, or YouTube is blocking for now.
-            Result.retry()
-        }
-    }
+/** [listed] (the index) with each of [changed] in place of its earlier entry, latest last; ones no longer listed were taken out. */
+fun withChanges(listed: List<Download>, changed: List<Download>): List<Download> {
+    val latest = changed.associateBy { it.track.id }
+    return listed.map { latest[it.track.id] ?: it }
 }
 
 /** [downloads] as JSON text, for the index. */

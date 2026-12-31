@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import android.widget.RemoteViews
 import androidx.media3.common.Player
 import app.music.pluck.MainActivity
@@ -16,7 +17,8 @@ import app.music.pluck.R
 /**
  * The home-screen widget: the song playing (artwork, title, artist) with previous, play/pause and
  * next. The playback service redraws it whenever the song or play state changes ([show]). Its
- * buttons work on the service's player while it runs; with nothing playing, they open the app.
+ * buttons work on the service's player, starting it again if Android has closed it; with nothing
+ * queued, they open the app.
  */
 class PlayerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -37,8 +39,11 @@ class PlayerWidget : AppWidgetProvider() {
         val player = app.servicePlayer
         when (intent.action) {
             PLAY, NEXT, PREVIOUS -> {
+                // Android has closed the service since this was drawn: starts it again, with the
+                // queue as it was.
+                if (player == null) return wake(context, app, intent.action)
                 // Nothing to control (the idle widget's buttons open the app instead).
-                if (player == null || player.mediaItemCount == 0) return
+                if (player.mediaItemCount == 0) return
                 when (intent.action) {
                     PLAY -> if (isGoing(player)) {
                         player.pause()
@@ -54,6 +59,15 @@ class PlayerWidget : AppWidgetProvider() {
             }
             else -> super.onReceive(context, intent)
         }
+    }
+
+    /** Starts the playback service playing the kept queue, as play on headphones does, skipping first for next and previous. */
+    private fun wake(context: Context, app: PluckApplication, action: String?) {
+        // Nothing kept: the idle look, whose buttons open the app.
+        if (app.queueMemory.read() == null) return show(context, null, null, false, null)
+        if (action != PLAY) app.skipFromWidget(forward = action == NEXT)
+        val press = Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+        ResumeReceiver().onReceive(context, press)
     }
 
     /** Drawing the widget, from the playback service and the widget itself. */

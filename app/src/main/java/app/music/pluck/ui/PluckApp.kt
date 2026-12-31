@@ -1,7 +1,11 @@
 package app.music.pluck.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +50,7 @@ import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +73,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -75,6 +82,7 @@ import app.music.pluck.LocalIncomingShortcut
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
 import app.music.pluck.Shortcut
+import app.music.pluck.data.DownloadState
 import app.music.pluck.data.ForYou
 import app.music.pluck.data.ForYouTitles
 import app.music.pluck.data.Library
@@ -126,6 +134,9 @@ import app.music.pluck.ui.settings.EqualizerScreen
 import app.music.pluck.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Downloading this many songs or more at once is asked about first. */
+private const val ASK_ABOVE = 25
 
 /** The tabs along the bottom, each with its outlined and filled (selected) icon. */
 enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -208,6 +219,18 @@ fun PluckApp() {
     val queuedNext = stringResource(R.string.queued_next)
     val queuedLast = stringResource(R.string.queued_last)
     val likedMessage = stringResource(R.string.added_to_liked)
+    // Downloading a lot at once is asked about first; these are the songs, while it is.
+    var askingToDownload by remember { mutableStateOf<List<Track>?>(null) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val startDownload: (List<Track>) -> Unit = { tracks ->
+        // Once, for the notification that shows how many songs are left; they download either way.
+        if (!app.playerPrefs.askedNotifications && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            app.playerPrefs.askedNotifications = true
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        app.downloads.enqueue(tracks)
+        messenger.show(context.resources.getQuantityString(R.plurals.downloading_songs, tracks.size, tracks.size))
+    }
     val actions = remember(playerState) {
         object : TrackActions {
             fun withPlayer(block: (PlayerState) -> Unit) = playerState?.let(block) ?: messenger.show(notConnected)
@@ -231,8 +254,9 @@ fun PluckApp() {
                 addingToPlaylist = track
             }
             override fun download(tracks: List<Track>) {
-                app.downloads.enqueue(tracks)
-                messenger.show(context.resources.getQuantityString(R.plurals.downloading_songs, tracks.size, tracks.size))
+                val here = app.downloads.all.value
+                val new = tracks.distinctBy { it.id }.filter { here[it.id] == null || here[it.id]?.state == DownloadState.Failed }
+                if (new.size >= ASK_ABOVE) askingToDownload = new else startDownload(tracks)
             }
             override fun removeDownload(videoId: String) = app.downloads.remove(videoId)
         }
@@ -403,6 +427,20 @@ fun PluckApp() {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = raise).padding(16.dp))
         }
         itemMenu?.let { ItemMenuSheet(it, app, onDismiss = { itemMenu = null }) }
+        askingToDownload?.let { tracks ->
+            AlertDialog(
+                onDismissRequest = { askingToDownload = null },
+                title = { Text(pluralStringResource(R.plurals.download_many_title, tracks.size, tracks.size)) },
+                text = { Text(stringResource(if (app.playerPrefs.wifiOnlyDownloads) R.string.download_many_wifi else R.string.download_many_any)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        askingToDownload = null
+                        startDownload(tracks)
+                    }) { Text(stringResource(R.string.download)) }
+                },
+                dismissButton = { TextButton(onClick = { askingToDownload = null }) { Text(stringResource(R.string.cancel)) } },
+            )
+        }
         addingToPlaylist?.let { track ->
             AddToPlaylistSheet(library, track, onDismiss = { addingToPlaylist = null })
         }
@@ -488,7 +526,7 @@ private fun Home(
                     Tab.Explore -> ExploreTab(shelves = exploreShelves, onOpen = onOpenItem, modifier = Modifier.padding(padding))
                     Tab.Library -> LibraryTab(
                         library = library,
-                        source = app.source,
+                        importer = app.playlistImport,
                         downloads = app.downloads,
                         onOpenLiked = { onOpen(Screen.Liked) },
                         onOpenHistory = { onOpen(Screen.History) },

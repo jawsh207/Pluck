@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
@@ -14,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -60,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Playback that's waited for data this long without moving is treated as stuck. */
 private const val STALL_MS = 15_000L
@@ -76,6 +79,14 @@ private const val RELOAD_GAP_MS = 120_000L
 /** How long to wait before asking for radio again when it couldn't be fetched, and the longest that grows to. */
 private const val RADIO_RETRY_MS = 10_000L
 private const val RADIO_RETRY_MOST_MS = 60_000L
+
+/** Radio that arrives this long after the queue finished waits for play to be pressed, rather than starting by itself. */
+private const val RADIO_LATE_MS = 30_000L
+
+/** How long music stopped by a lost connection waits for it to come back, and how often it tries once it has. */
+private const val CONNECTION_WAIT_MS = 10 * 60_000L
+private const val CONNECTION_RETRY_MS = 5_000L
+private const val CONNECTION_RETRY_MOST_MS = 60_000L
 
 /** How often the place in the song is saved while it plays. */
 private const val SAVE_PLACE_MS = 10_000L
@@ -103,6 +114,8 @@ private const val SAVE_PLACE_MS = 10_000L
  * - if a song fails to load or play (its address expired, a piece of it failed), or playback has
  *   waited [STALL_MS] for data, the song's audio is looked up again and it carries on from the
  *   same point (at most once every two minutes per song, so a real outage doesn't loop);
+ * - if the connection goes, the song waits for it to come back and carries on, for up to ten
+ *   minutes;
  * - a song YouTube won't play, or one that fails again, is skipped when there's another after it
  *   (but after [MAX_SKIPS] in a row it stops and says so), and moving to another song after an
  *   error plays it;
@@ -143,6 +156,11 @@ class PlaybackService : MediaLibraryService() {
     private var radioJob: Job? = null
     private var radioSeed: String? = null
     private var artworkJob: Job? = null
+
+    /** Waiting for the connection to come back, to carry on by itself. */
+    private var connectionJob: Job? = null
+    private var offlineSince = 0L
+    private var connectionTries = 0
     private var failedInARow = 0
     private var likedIds: Set<String> = emptySet()
 
@@ -200,6 +218,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
         // Paused and not loading anything, so it shows no notification until it's played.
         app.queueMemory.read()?.let { putBack(player, it) }
+        // Next or previous on the widget, pressed with the service gone.
+        app.takeWidgetSkip()?.let { forward -> if (forward) player.seekToNext() else player.seekToPrevious() }
         app.reopenQueue = { queue, play ->
             // Something else may have been started since it was closed.
             if (player.mediaItemCount == 0) {
@@ -262,10 +282,11 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
-    /** Swiping the app away from recents stops playback, unless music is playing. */
+    /** Swiping the app away from recents stops playback, unless music is playing or waiting for a connection. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        val waiting = connectionJob?.isActive == true && player?.playWhenReady == true
+        if (player == null || player.mediaItemCount == 0 || !(PlayerWidget.isGoing(player) || waiting)) pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {
@@ -278,6 +299,7 @@ class PlaybackService : MediaLibraryService() {
         app.servicePlayer = null
         app.sleepTimer.player = null
         PlayerWidget.show(this, null, null, false, null)
+        connectionJob?.cancel()
         session?.run {
             player.release()
             release()
@@ -393,12 +415,12 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Looks the current song's audio up again and carries on from the same point, unless that was
-     * done for it in the last two minutes. Returns whether it did.
+     * done for it in the last two minutes (and this isn't [again], after a lost connection). Returns whether it did.
      */
-    private fun reload(player: ExoPlayer): Boolean {
+    private fun reload(player: ExoPlayer, again: Boolean = false): Boolean {
         val item = player.currentMediaItem ?: return false
         val now = System.currentTimeMillis()
-        if (now - (lastReload[item.mediaId] ?: 0) < RELOAD_GAP_MS) return false
+        if (!again && now - (lastReload[item.mediaId] ?: 0) < RELOAD_GAP_MS) return false
         lastReload[item.mediaId] = now
         note("Looking ${item.mediaId} up again at ${player.currentPosition / 1000} s")
         val index = player.currentMediaItemIndex
@@ -412,6 +434,47 @@ class PlaybackService : MediaLibraryService() {
         player.seekTo(index, position)
         player.prepare()
         return true
+    }
+
+    /** Whether [error] came from having no connection, rather than from the song or YouTube. */
+    private fun isOffline(error: PlaybackException): Boolean = error.sourceException() is SourceException.Offline ||
+        (!app.connection.online.value && generateSequence<Throwable>(error) { it.cause }.any { it is HttpDataSource.HttpDataSourceException })
+
+    /**
+     * Waits for the connection to come back, then carries on with the current song from the same
+     * point, unless something else was chosen or it was paused meanwhile. Gives up
+     * [CONNECTION_WAIT_MS] after the connection first went.
+     */
+    private fun carryOnWhenConnected(player: ExoPlayer) {
+        val id = player.currentMediaItem?.mediaId ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (offlineSince == 0L) {
+            offlineSince = now
+            connectionTries = 0
+        }
+        val left = CONNECTION_WAIT_MS - (now - offlineSince)
+        connectionJob?.cancel()
+        if (left <= 0) return note("No connection for too long; stopped")
+        note("Waiting for a connection")
+        // Longer each time, for a connection that's there but doesn't reach YouTube.
+        val pause = (CONNECTION_RETRY_MS shl connectionTries++.coerceAtMost(5)).coerceAtMost(CONNECTION_RETRY_MOST_MS)
+        // The player lets the phone sleep once it has stopped, which would put this off too.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pluck:connection")
+        connectionJob = scope.launch {
+            awake.acquire(left)
+            try {
+                withTimeoutOrNull(left) {
+                    delay(pause)
+                    app.connection.online.first { it }
+                } ?: return@launch note("No connection for too long; stopped")
+                if (player.playWhenReady && player.playerError != null && player.currentMediaItem?.mediaId == id) {
+                    note("Connected; carrying on")
+                    reload(player, again = true)
+                }
+            } finally {
+                if (awake.isHeld) awake.release()
+            }
+        }
     }
 
     /** Redraws the widget for the current song, and loads its artwork for it. */
@@ -439,6 +502,12 @@ class PlaybackService : MediaLibraryService() {
     private inner class QueueKeeper(private val player: ExoPlayer) : Player.Listener {
         /** How many songs were queued at the last change, to tell when some were added. */
         private var count = 0
+
+        /** When the queue last finished, by the phone's running clock. */
+        private var endedAt = 0L
+
+        /** Radio is being added, as opposed to songs the user chose. */
+        private var addingRadio = false
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // After an error the player stops; moving to another song should play it, not sit there.
@@ -488,7 +557,10 @@ class PlaybackService : MediaLibraryService() {
             // Pausing while the song is still loading doesn't change whether it's playing.
             updateWidget(player)
             // Pressing play starts a fresh run of tries.
-            if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) failedInARow = 0
+            if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                failedInARow = 0
+                offlineSince = 0
+            }
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) = app.effects.attach(audioSessionId)
@@ -502,7 +574,10 @@ class PlaybackService : MediaLibraryService() {
             // Songs added once the queue had finished play next, rather than the last one again.
             val added = player.mediaItemCount > count
             count = player.mediaItemCount
-            if (added && player.playbackState == Player.STATE_ENDED && player.hasNextMediaItem()) player.seekToNextMediaItem()
+            if (added && player.playbackState == Player.STATE_ENDED && player.hasNextMediaItem()) {
+                if (addingRadio && SystemClock.elapsedRealtime() - endedAt > RADIO_LATE_MS) player.pause()
+                player.seekToNextMediaItem()
+            }
             app.queueMemory.write(savedQueueOf(player))
             topUpWithRadio()
         }
@@ -512,6 +587,7 @@ class PlaybackService : MediaLibraryService() {
             note("Error on ${player.currentMediaItem?.mediaId}: ${error.errorCodeName}: ${describeError(error.cause ?: error)}")
             val unavailable = error.sourceException() is SourceException.Unavailable
             when {
+                isOffline(error) -> carryOnWhenConnected(player)
                 // Anything but YouTube refusing the song for good: look it up afresh and carry on.
                 !unavailable && reload(player) -> Unit
                 // Several songs in a row failing means something bigger is wrong (YouTube
@@ -529,7 +605,11 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             // A song got going, so the run of failures is over.
-            if (playbackState == Player.STATE_READY) failedInARow = 0
+            if (playbackState == Player.STATE_READY) {
+                failedInARow = 0
+                offlineSince = 0
+            }
+            if (playbackState == Player.STATE_ENDED) endedAt = SystemClock.elapsedRealtime()
             // The queue finished, or an error stopped it: the widget offers play again.
             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) updateWidget(player)
         }
@@ -567,7 +647,12 @@ class PlaybackService : MediaLibraryService() {
                 val queued = (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
                 val hidden = app.notInterested.current()
                 val wanted = radio.filterNot { hidden.hides(it) || (it.isVideo && !app.playerPrefs.showVideos) }
-                player.addMediaItems(radioAdditions(queued, wanted).map(::mediaItemFor))
+                addingRadio = true
+                try {
+                    player.addMediaItems(radioAdditions(queued, wanted).map(::mediaItemFor))
+                } finally {
+                    addingRadio = false
+                }
             }
         }
 
@@ -655,24 +740,27 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            // Starting at a chosen song, a shuffled queue plays from it.
-            newQueue = startIndex != C.INDEX_UNSET || mediaItems.singleOrNull()?.mediaId?.contains('|') == true
             // Asked for by voice ("play … on Pluck").
             val spoken = mediaItems.singleOrNull()?.takeIf { it.mediaId.isEmpty() }?.requestMetadata
             if (spoken != null && spoken.mediaUri == null) {
-                newQueue = true
                 return later {
                     val tracks = tracksFor(spoken.searchQuery.orEmpty())
                     if (tracks.isEmpty()) throw NoSuchElementException("Nothing found")
+                    newQueue = true
                     MediaSession.MediaItemsWithStartPosition(tracks.map(::mediaItemFor), 0, C.TIME_UNSET)
                 }
             }
             // A song picked in a browsed list ("liked|<id>") plays the whole list from it.
             val single = mediaItems.singleOrNull()?.mediaId
             val parent = single?.substringBefore('|', "")?.takeIf { it.isNotEmpty() }
-            if (single == null || parent == null) return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            if (single == null || parent == null) {
+                // Starting at a chosen song, a shuffled queue plays from it.
+                newQueue = startIndex != C.INDEX_UNSET
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
             return later {
                 val tracks = tracksIn(parent)
+                newQueue = tracks.isNotEmpty()
                 val at = tracks.indexOfFirst { it.id == songIdOf(single) }.coerceAtLeast(0)
                 val items = tracks.map { mediaItemFor(it).buildUpon().setUri(videoUrlOf(it.id)).build() }
                 MediaSession.MediaItemsWithStartPosition(items, at, C.TIME_UNSET)

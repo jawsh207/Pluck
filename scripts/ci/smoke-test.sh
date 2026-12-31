@@ -7,7 +7,7 @@
 #
 # A step whose button or result can't be found (YouTube may refuse GitHub's machines, so search
 # can come back empty) is reported and skipped. What fails the check is Pluck crashing or not
-# running at the end: then "$RUNNER_TEMP/launch-failed" is created and the crash log is left in
+# running at the end, or not carrying on after a lost connection or being closed: then "$RUNNER_TEMP/launch-failed" is created and the crash log is left in
 # "$RUNNER_TEMP/crash.txt" for build.yml to explain.
 #
 # Usage: smoke-test.sh APK
@@ -113,8 +113,65 @@ if tap "Search YouTube Music"; then
   sleep 2
 fi
 
+# What happens when things go wrong around the app. YouTube won't give GitHub's machines a song's
+# audio, so these look at what Pluck's player and downloads say in the log rather than for sound.
+said() { adb logcat -d -s PluckPlayer PluckDownloads | grep -q "$1"; }
+
+# Waits up to $2 seconds for the log to say $1; without it, the check fails.
+expect() {
+  for _ in $(seq 1 "$2"); do said "$1" && { echo "Log says: $1"; return 0; }; sleep 1; done
+  echo "::error title=Walk-through::$3"
+  adb logcat -d -s PluckPlayer PluckDownloads | tail -40 | tee -a "$OUT/checks.txt"
+  CHECKS_FAILED=1
+  return 1
+}
+CHECKS_FAILED=0
+
+if said "Found\|Looking up"; then
+  # A song was queued above. Android closes Pluck in the background; play on headphones brings
+  # the queue back, with no connection to begin with.
+  adb shell input keyevent KEYCODE_MEDIA_PAUSE
+  adb shell input keyevent KEYCODE_HOME
+  sleep 15
+  adb shell cmd connectivity airplane-mode enable
+  sleep 5
+  adb shell am kill "$PKG"
+  sleep 3
+  if alive; then
+    echo "::warning title=Walk-through::Android wouldn't close Pluck in the background, so it was stopped another way."
+    adb shell run-as "$PKG" kill -9 "$(adb shell pidof "$PKG")" 2> /dev/null || adb root > /dev/null 2>&1 && sleep 5 && adb shell kill -9 "$(adb shell pidof "$PKG")"
+    sleep 3
+  fi
+  adb logcat -c
+  adb shell input keyevent KEYCODE_MEDIA_PLAY
+  expect "Waiting for a connection" 60 "With no connection, the song should wait for one after play was pressed on headphones."
+  adb shell cmd connectivity airplane-mode disable
+  expect "Connected; carrying on" 90 "The song should carry on once the connection is back."
+  sleep 5
+  adb shell input keyevent KEYCODE_MEDIA_PAUSE
+  adb shell am start -W -n "$PKG/.MainActivity"
+  sleep 6
+  # A download, which must start as a transfer the user asked for.
+  if tap "Search YouTube Music"; then
+    sleep 3
+    adb shell input text "daft%spunk"
+    adb shell input keyevent KEYCODE_ENTER
+    sleep 10
+    if tap "More options" && sleep 2 && tap "Download"; then
+      expect "Asked for a transfer" 20 "Android should take a download as a transfer the user asked for."
+      sleep 10
+    fi
+  fi
+else
+  echo "::warning title=Walk-through::No song was queued (YouTube may have refused the search), so losing the connection and being closed weren't checked."
+fi
+
 adb logcat -d -b crash > "$OUT/crash.txt" || true
-if alive && ! grep -q "Process: $PKG" "$OUT/crash.txt"; then
+if [ "$CHECKS_FAILED" = 1 ] && ! grep -q "Process: $PKG" "$OUT/crash.txt"; then
+  echo "Pluck didn't crash, but one of the checks above failed."
+  fail
+  cat "$OUT/checks.txt" >> "$OUT/crash.txt"
+elif alive && ! grep -q "Process: $PKG" "$OUT/crash.txt"; then
   echo "Pluck opened, went through every tab, Settings, a search and a song playing, and is still running."
 else
   echo "Pluck crashed or closed during the walk-through."

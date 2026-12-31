@@ -1,6 +1,7 @@
 package app.music.pluck
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -17,10 +18,12 @@ import app.music.pluck.extract.LyricsSource
 import app.music.pluck.extract.MusicSource
 import app.music.pluck.extract.NewPipeMusicSource
 import app.music.pluck.player.AudioEffects
+import app.music.pluck.player.Connection
 import app.music.pluck.player.PlayerPrefs
 import app.music.pluck.player.QueueMemory
 import app.music.pluck.player.SavedQueue
 import app.music.pluck.player.SleepTimer
+import app.music.pluck.ui.library.PlaylistImport
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +95,13 @@ class PluckApplication : Application() {
     val audioMemory: AudioMemory by lazy { AudioMemory(cacheDir) }
 
     /** Songs downloaded for offline listening. */
-    val downloads: Downloads by lazy { Downloads(this, httpClient, appScope) }
+    val downloads: Downloads by lazy { Downloads(this, httpClient, appScope, wifiOnly = { playerPrefs.wifiOnlyDownloads }) }
+
+    /** Bringing in a YouTube playlist, for the Library tab. */
+    val playlistImport: PlaylistImport by lazy { PlaylistImport(source, library, appScope) }
+
+    /** Whether the phone is online. */
+    val connection: Connection by lazy { Connection(this) }
 
     /** The equalizer and volume levelling. */
     val effects: AudioEffects by lazy { AudioEffects(playerPrefs) }
@@ -111,6 +120,17 @@ class PluckApplication : Application() {
 
     /** Evens out the current song's volume again after the setting changes; set by the playback service while it runs. */
     @Volatile var applyLevel: (() -> Unit)? = null
+
+    /** Next (true) or previous pressed on the widget with the playback service gone, and when. */
+    private var widgetSkip: Pair<Boolean, Long>? = null
+
+    /** Has the playback service skip [forward] (or back) as it starts. */
+    fun skipFromWidget(forward: Boolean) {
+        widgetSkip = forward to SystemClock.elapsedRealtime()
+    }
+
+    /** The skip the service starting now was started for, once; null if there's none, or it's too old to be meant. */
+    fun takeWidgetSkip(): Boolean? = widgetSkip?.takeIf { SystemClock.elapsedRealtime() - it.second < 10_000 }?.first.also { widgetSkip = null }
 
     /** Adds radio if the last song is already playing, after the setting is turned on; set by the playback service while it runs. */
     @Volatile var checkRadio: (() -> Unit)? = null

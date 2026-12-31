@@ -45,6 +45,7 @@ import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
 import app.music.pluck.extract.Track
 import app.music.pluck.player.LocalPlayerState
+import app.music.pluck.ui.LocalMessenger
 import app.music.pluck.ui.components.EmptyState
 import app.music.pluck.ui.components.LocalTrackActions
 import app.music.pluck.ui.components.PageTopBar
@@ -72,16 +73,24 @@ fun LikedScreen(library: Library, onBack: () -> Unit, miniPlayer: @Composable ()
 
 /**
  * Downloads: the songs kept on the phone for offline listening, with Play and Shuffle. Each
- * song's menu can remove its download. Songs still downloading show up as they finish; ones that
- * couldn't be downloaded are listed under the rest, to try again (all at once, or one from its
- * menu) or take out.
+ * song's menu can remove its download. Under them are the songs still waiting or downloading, which
+ * can be cancelled together (with Undo), and ones that couldn't be downloaded, to try again (all at
+ * once, or one from its menu) or take out.
  */
 @Composable
 fun DownloadsScreen(downloads: Downloads, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
     val failed by remember {
         downloads.all.map { all -> all.values.filter { it.state == DownloadState.Failed }.map { it.track } }.distinctUntilChanged()
     }.collectAsState(initial = emptyList())
+    val waiting by remember {
+        downloads.all.map { all ->
+            all.values.filter { it.state == DownloadState.Queued || it.state == DownloadState.Downloading }.map { it.track }
+        }.distinctUntilChanged()
+    }.collectAsState(initial = emptyList())
     val trackActions = LocalTrackActions.current
+    val messenger = LocalMessenger.current
+    val cancelled = stringResource(R.string.downloads_cancelled)
+    val undo = stringResource(R.string.undo)
     SongListScreen(
         title = stringResource(R.string.downloads),
         songs = remember { downloads.all.map { all -> all.values.filter { it.state == DownloadState.Done }.map { it.track } }.distinctUntilChanged() },
@@ -90,11 +99,28 @@ fun DownloadsScreen(downloads: Downloads, onBack: () -> Unit, miniPlayer: @Compo
         emptyBody = stringResource(R.string.downloads_empty_body),
         onBack = onBack,
         miniPlayer = miniPlayer,
-        below = if (failed.isEmpty()) {
+        below = if (failed.isEmpty() && waiting.isEmpty()) {
             null
         } else {
             {
-                item(key = "failed") {
+                if (waiting.isNotEmpty()) {
+                    item(key = "waiting") {
+                        Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SectionHeader(stringResource(R.string.downloading_count, waiting.size), Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    val stopped = downloads.cancelWaiting()
+                                    messenger.show(cancelled, undo) { downloads.enqueue(stopped) }
+                                },
+                                modifier = Modifier.padding(top = 12.dp),
+                            ) { Text(stringResource(R.string.cancel_all)) }
+                        }
+                    }
+                    itemsIndexed(waiting, key = { _, track -> "waiting:${track.id}" }) { index, track ->
+                        TrackRow(track, onClick = { trackActions.play(waiting, index) })
+                    }
+                }
+                if (failed.isNotEmpty()) item(key = "failed") {
                     Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         SectionHeader(stringResource(R.string.downloads_failed), Modifier.weight(1f))
                         TextButton(onClick = { trackActions.download(failed) }, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.try_again)) }

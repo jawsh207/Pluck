@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +47,6 @@ import app.music.pluck.data.AutoPlaylist
 import app.music.pluck.data.DownloadState
 import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
-import app.music.pluck.extract.MusicSource
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Link
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.ui.components.Artwork
 import app.music.pluck.ui.components.SectionHeader
@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LibraryTab(
     library: Library,
-    source: MusicSource,
+    importer: PlaylistImport,
     downloads: Downloads,
     onOpenLiked: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -81,7 +81,7 @@ fun LibraryTab(
     val collections by remember { library.savedCollections() }.collectAsState(initial = emptyList())
     val artists by remember { library.followedArtists() }.collectAsState(initial = emptyList())
     var naming by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
     val downloaded by remember { downloads.states }.collectAsState(initial = emptyMap())
     val doneCount = downloaded.values.count { it == DownloadState.Done }
     val failedCount = downloaded.values.count { it == DownloadState.Failed }
@@ -178,7 +178,7 @@ fun LibraryTab(
     }
 
     if (importing) {
-        ImportPlaylistDialog(source, library, onImported = onOpenPlaylist, onDismiss = { importing = false })
+        ImportPlaylistDialog(importer, onImported = onOpenPlaylist, onDismiss = { importing = false })
     }
     if (naming) {
         NameDialog(

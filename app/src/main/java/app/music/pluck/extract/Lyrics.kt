@@ -31,7 +31,10 @@ data class Lyrics(val lines: List<LyricLine>, val plain: String?) {
  * finds nothing, a search by title and artist takes the version closest in length ([bestLyrics]). Null when there are none.
  */
 class LyricsSource(private val client: OkHttpClient) {
-    /** The lyrics for a song, or null if LRCLIB has none. Throws [SourceException.Offline] without a connection. */
+    /**
+     * The lyrics for a song, or null if LRCLIB has none. Throws [SourceException.Offline] without a
+     * connection, and [LyricsUnavailable] if LRCLIB can't answer just now.
+     */
     suspend fun lyrics(title: String, artist: String, durationSeconds: Long): Lyrics? = withContext(Dispatchers.IO) {
         try {
             val name = cleanTitle(title)
@@ -42,32 +45,48 @@ class LyricsSource(private val client: OkHttpClient) {
                         .addQueryParameter("artist_name", artist)
                         .addQueryParameter("duration", durationSeconds.toString())
                         .build().toString(),
-                )?.let { Json.parseToJsonElement(it) as? JsonObject }
+                )?.let { Json.parseToJsonElement(it) as? JsonObject }?.let(::lyricsOf)
             } else {
                 null
             }
-            val found = exact?.let(::lyricsOf) ?: get(
-                "https://lrclib.net/api/search".toHttpUrl().newBuilder()
-                    .addQueryParameter("track_name", name)
-                    .addQueryParameter("artist_name", artist)
-                    .build().toString(),
-            )?.let { text -> (Json.parseToJsonElement(text) as? JsonArray)?.let { bestLyrics(it, durationSeconds) } }
-            found
+            if (exact?.synced == true) return@withContext exact
+            // None, or only words: another entry for the same version may have timings.
+            val searched = try {
+                get(
+                    "https://lrclib.net/api/search".toHttpUrl().newBuilder()
+                        .addQueryParameter("track_name", name)
+                        .addQueryParameter("artist_name", artist)
+                        .build().toString(),
+                )?.let { text -> (Json.parseToJsonElement(text) as? JsonArray)?.let { bestLyrics(it, durationSeconds) } }
+            } catch (e: Exception) {
+                if (exact == null || e is CancellationException) throw e
+                null
+            }
+            searched?.takeIf { it.synced } ?: exact ?: searched
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
             throw SourceException.Offline(e)
+        } catch (e: LyricsUnavailable) {
+            throw e
         } catch (_: RuntimeException) {
             null
         }
     }
 
-    /** The body of a GET to [url], or null for "not found" (and other refusals). */
+    /** The body of a GET to [url], or null for "not found". Any other refusal is [LyricsUnavailable]. */
     private fun get(url: String): String? =
         client.newCall(Request.Builder().url(url).header("User-Agent", "Pluck (https://github.com/jawsh207/Pluck)").build()).execute().use { reply ->
-            if (reply.isSuccessful) reply.body.string() else null
+            when {
+                reply.isSuccessful -> reply.body.string()
+                reply.code == 404 || reply.code == 400 -> null
+                else -> throw LyricsUnavailable("LRCLIB answered HTTP ${reply.code}")
+            }
         }
 }
+
+/** LRCLIB can't answer just now (it's down, or asks to slow down), which isn't the same as having no lyrics. */
+class LyricsUnavailable(message: String) : Exception(message)
 
 /** An LRCLIB entry as [Lyrics], or null if it has neither synced nor plain lyrics. */
 internal fun lyricsOf(entry: JsonObject): Lyrics? {
