@@ -70,7 +70,7 @@ jobs:
       # one that compiles but crashes the app isn't merged (dependabot-merge.yml waits for this).
       SHRUNK_TEST: ${{ (github.event_name == 'workflow_dispatch' && inputs.shrunk) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'dependabot/')) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
 
@@ -87,7 +87,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 21
@@ -99,7 +99,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       # Picks the key for this kind of build. A release must have its key; a test build
       # without the dev key falls back to a throwaway one and says so.
@@ -139,12 +139,8 @@ jobs:
               echo "::error::The keystore secret decodes, but keytool can't open it with its password and alias $ALIAS; check both secrets were pasted whole."
               exit 1
             fi
-            {
-              echo "ORG_GRADLE_PROJECT_RELEASE_STORE_FILE=$RUNNER_TEMP/signing.jks"
-              echo "ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD=$PASS"
-              echo "ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS=$ALIAS"
-              echo "ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD=$PASS"
-            } >> "$GITHUB_ENV"
+            # The password isn't passed on: only the steps that build get it (with-signing.sh).
+            echo "SIGNING_ALIAS=$ALIAS" >> "$GITHUB_ENV"
           else
             echo "::warning::No DEV_KEYSTORE_BASE64 secret set; this test build is signed with a throwaway key."
           fi
@@ -153,9 +149,11 @@ jobs:
       # On failure, failed tests, Gradle's error summary and compiler errors are re-emitted
       # as annotations so they show on the run page without opening the full log.
       - name: Test and build APK
+        env:
+          SIGNING_PASSWORD: ${{ (env.IS_RELEASE == 'true' && secrets.RELEASE_KEYSTORE_PASSWORD) || secrets.DEV_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
-          if ./gradlew :app:testDebugUnitTest ":app:assemble${VARIANT^}" --console=plain 2>&1 | tee build.log; then
+          if scripts/ci/with-signing.sh ./gradlew :app:testDebugUnitTest ":app:assemble${VARIANT^}" --console=plain 2>&1 | tee build.log; then
             exit 0
           fi
           # Maven Central sometimes turns GitHub's machines away for a minute (HTTP 429) while
@@ -163,7 +161,7 @@ jobs:
           if grep -q 'status code 429' build.log; then
             echo "Maven Central asked to slow down; trying again in 90 seconds."
             sleep 90
-            if ./gradlew :app:testDebugUnitTest ":app:assemble${VARIANT^}" --console=plain 2>&1 | tee build.log; then
+            if scripts/ci/with-signing.sh ./gradlew :app:testDebugUnitTest ":app:assemble${VARIANT^}" --console=plain 2>&1 | tee build.log; then
               exit 0
             fi
           fi
@@ -187,7 +185,7 @@ jobs:
           echo "::notice title=${VARIANT} signing certificate SHA-256::$FP"
           echo "::notice title=APK size::$(du -h "$APK" | cut -f1) ($(stat -c %s "$APK") bytes)"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pluck-${{ env.VARIANT }}-apk
           path: app/build/outputs/apk/${{ env.VARIANT }}/*.apk
@@ -211,7 +209,7 @@ jobs:
           git commit -m "Record the database layout"
           git pull --rebase origin main
           git push origin HEAD:main
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: database-schema
           path: app/schemas
@@ -232,15 +230,25 @@ jobs:
       # second build that also carries x86_64; the real APK is put back after.
       - name: Build for the emulator
         if: env.IS_RELEASE == 'true' || env.SHRUNK_TEST == 'true'
+        env:
+          SIGNING_PASSWORD: ${{ (env.IS_RELEASE == 'true' && secrets.RELEASE_KEYSTORE_PASSWORD) || secrets.DEV_KEYSTORE_PASSWORD }}
         run: |
           cp -r app/build/outputs/apk "$RUNNER_TEMP/apk-kept"
-          ./gradlew :app:assembleRelease -PemulatorAbi --console=plain
+          scripts/ci/with-signing.sh ./gradlew :app:assembleRelease -PemulatorAbi --console=plain
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/emulator.apk"
           rm -rf app/build/outputs/apk && cp -r "$RUNNER_TEMP/apk-kept" app/build/outputs/apk
 
+      # Nothing after this signs anything, and the actions below aren't GitHub's own. Gradle is
+      # stopped too, since its background process still has the password.
+      - name: Remove the signing key
+        if: always()
+        run: |
+          shred -u "$RUNNER_TEMP/signing.jks" 2> /dev/null || true
+          ./gradlew --stop > /dev/null 2>&1 || true
+
       - name: Launch check
         if: env.IS_RELEASE == 'true' || env.SHRUNK_TEST == 'true'
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
           arch: x86_64
@@ -276,7 +284,7 @@ jobs:
       # Releases page, so going back to one is a download away.
       - name: Publish GitHub Release
         if: env.IS_RELEASE == 'true'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ inputs.ref || github.sha }}

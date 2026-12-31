@@ -26,6 +26,9 @@ on:
       playback_checked:
         description: Whether songs' audio was really checked ("false" when YouTube refused the machine)
         value: ${{ jobs.live.outputs.playback_checked }}
+      youtube_failed:
+        description: Whether a YouTube test itself failed ("true"), rather than the build or a download
+        value: ${{ jobs.live.outputs.youtube_failed }}
 
 jobs:
   live:
@@ -33,12 +36,13 @@ jobs:
     timeout-minutes: 40
     outputs:
       playback_checked: ${{ steps.tests.outputs.playback_checked }}
+      youtube_failed: ${{ steps.tests.outputs.youtube_failed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 21
@@ -49,14 +53,14 @@ jobs:
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
       - if: steps.sdk.outputs.found != 'true'
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Accept SDK licences
         run: |
           SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: Test the updated extractor, not the hotfix pin
         if: inputs.drop_hotfix

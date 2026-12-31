@@ -43,7 +43,7 @@ jobs:
       current: ${{ steps.find.outputs.current }}
       newer: ${{ steps.find.outputs.newer }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
       - id: find
@@ -98,7 +98,7 @@ jobs:
     if: needs.test.result == 'success'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
       - env:
