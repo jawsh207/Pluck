@@ -39,7 +39,8 @@ on:
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ inputs.release }}
-  cancel-in-progress: ${{ !inputs.release }}
+  # A release is never stopped part way, however it was started.
+  cancel-in-progress: ${{ !inputs.release && github.ref != 'refs/heads/release' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # The live YouTube tests: on release tags and the release branch (releases made by

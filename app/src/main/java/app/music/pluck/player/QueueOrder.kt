@@ -26,7 +26,8 @@ class QueueOrder(private val order: List<Int>, private val current: () -> Int) :
     override fun getLastIndex(): Int = order.lastOrNull() ?: NONE
 
     override fun cloneAndInsert(insertionIndex: Int, insertionCount: Int): ShuffleOrder =
-        QueueOrder(orderWith(order, insertionIndex, insertionCount, current()), current)
+        // The player is only asked when it matters: a new order can be made off its own thread.
+        QueueOrder(orderWith(order, insertionIndex, insertionCount, if (order.isEmpty()) 0 else current()), current)
 
     override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int): ShuffleOrder =
         QueueOrder(orderWithout(order, indexFrom, indexToExclusive), current)

@@ -26,6 +26,9 @@ import app.music.pluck.extract.Track
 import app.music.pluck.extract.collectionUrlFromLink
 import kotlinx.coroutines.launch
 
+/** The most parts of a playlist read. */
+private const val IMPORT_PARTS = 200
+
 /** The most songs an imported playlist brings in. */
 private const val IMPORT_LIMIT = 5000
 
@@ -87,7 +90,9 @@ fun ImportPlaylistDialog(source: MusicSource, library: Library, onImported: (Lon
                             val tracks = ArrayList<Track>(collection.tracks.items)
                             found = tracks.size
                             var next = collection.tracks.next
-                            while (next != null && tracks.size < IMPORT_LIMIT) {
+                            var parts = 0
+                            // Counted too, in case YouTube keeps answering with nothing in it.
+                            while (next != null && tracks.size < IMPORT_LIMIT && ++parts < IMPORT_PARTS) {
                                 val part = source.moreTracks(url, next)
                                 tracks += part.items
                                 found = tracks.size

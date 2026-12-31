@@ -34,6 +34,11 @@ class QueueOrderTest {
         assertEquals(emptyList<Int>(), orderWithout(listOf(1, 0), 0, 2))
     }
 
+    @Test fun aNewOrderDoesntAskThePlayer() {
+        val order = QueueOrder(listOf(1, 0)) { error("asked") }
+        assertEquals(5, order.cloneAndClear().cloneAndInsert(0, 5).length)
+    }
+
     @Test fun walksTheOrderBothWays() {
         val order = QueueOrder(listOf(2, 0, 1)) { 0 }
         assertEquals(listOf(2, 0, 1, -1), listOf(order.firstIndex, order.getNextIndex(2), order.getNextIndex(0), order.getNextIndex(1)))

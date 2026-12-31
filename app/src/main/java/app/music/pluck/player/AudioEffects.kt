@@ -77,6 +77,7 @@ class AudioEffects(private val prefs: PlayerPrefs) {
 
     /** Goes back to the user's own levels, or makes the preset's levels theirs if they have none. */
     fun useOwnLevels() {
+        if (prefs.equalizerBands.isEmpty()) prefs.equalizerBands = bandLevels
         prefs.equalizerPreset = -1
         applyEqualizer()
     }

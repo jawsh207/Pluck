@@ -94,6 +94,11 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
     var keepHistory by remember { mutableStateOf(player.keepHistory) }
     val hidden by remember { app.notInterested.all }.collectAsState(initial = emptyList())
     var levelVolume by remember { mutableStateOf(player.levelVolume) }
+    fun setRadio(on: Boolean) {
+        radio = on
+        player.radio = on
+        app.checkRadio?.invoke()
+    }
     // Heard at once, on the song playing.
     fun setLevel(on: Boolean) {
         levelVolume = on
@@ -167,8 +172,8 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
                 ListRow(
                     Icons.Outlined.Radio, stringResource(R.string.settings_radio), segmentShape(1, 6), row,
                     summary = stringResource(R.string.settings_radio_summary),
-                    onClick = { radio = !radio; player.radio = radio },
-                    trailing = { Switch(checked = radio, onCheckedChange = { radio = it; player.radio = it }) },
+                    onClick = { setRadio(!radio) },
+                    trailing = { Switch(checked = radio, onCheckedChange = ::setRadio) },
                 )
             }
             item(key = "level") {

@@ -1,12 +1,14 @@
 package app.music.pluck.extract
 
 import java.io.IOException
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,7 +28,7 @@ data class Lyrics(val lines: List<LyricLine>, val plain: String?) {
 /**
  * Lyrics from LRCLIB (lrclib.net), a free, open collection of lyrics with timings, which needs
  * no account or key. Looked up by title, artist and length (which tells versions apart); if that
- * finds nothing, a search by title and artist takes the best match. Null when there are none.
+ * finds nothing, a search by title and artist takes the version closest in length ([bestLyrics]). Null when there are none.
  */
 class LyricsSource(private val client: OkHttpClient) {
     /** The lyrics for a song, or null if LRCLIB has none. Throws [SourceException.Offline] without a connection. */
@@ -49,7 +51,7 @@ class LyricsSource(private val client: OkHttpClient) {
                     .addQueryParameter("track_name", name)
                     .addQueryParameter("artist_name", artist)
                     .build().toString(),
-            )?.let { text -> (Json.parseToJsonElement(text) as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonObject)?.let(::lyricsOf) } }
+            )?.let { text -> (Json.parseToJsonElement(text) as? JsonArray)?.let { bestLyrics(it, durationSeconds) } }
             found
         } catch (e: CancellationException) {
             throw e
@@ -73,6 +75,27 @@ internal fun lyricsOf(entry: JsonObject): Lyrics? {
     val plain = entry["plainLyrics"].str()?.takeIf { it.isNotBlank() }
     if (synced.isEmpty() && plain == null) return null
     return Lyrics(synced, plain)
+}
+
+/** How far apart in length, in seconds, two versions can be for one's timings to fit the other. */
+private const val SAME_VERSION_SECONDS = 3.0
+
+/**
+ * The lyrics to show from LRCLIB's search results for a song [durationSeconds] long (not positive
+ * when unknown): timed ones if there's a version of the same length, otherwise the words of the
+ * version closest in length, without its timings, since they'd drift from the song.
+ */
+internal fun bestLyrics(results: JsonArray, durationSeconds: Long): Lyrics? {
+    val found = results.mapNotNull { entry ->
+        val o = entry as? JsonObject ?: return@mapNotNull null
+        val length = (o["duration"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+        lyricsOf(o)?.let { it to if (length == null) Double.MAX_VALUE else abs(length - durationSeconds) }
+    }
+    if (durationSeconds <= 0) return found.firstOrNull()?.first
+    found.filter { (lyrics, off) -> lyrics.synced && off <= SAME_VERSION_SECONDS }.minByOrNull { it.second }?.let { return it.first }
+    val (lyrics, off) = found.minByOrNull { it.second } ?: return null
+    if (off <= SAME_VERSION_SECONDS) return lyrics
+    return Lyrics(emptyList(), lyrics.plain ?: lyrics.lines.joinToString("\n") { it.text })
 }
 
 private val LRC_TIME = Regex("""\[(\d+):(\d+)(?:[.:](\d+))?]""")

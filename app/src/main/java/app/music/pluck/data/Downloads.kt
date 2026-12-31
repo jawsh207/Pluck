@@ -16,6 +16,7 @@ import app.music.pluck.extract.SourceException
 import app.music.pluck.extract.Track
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+
+/** How many times a song is put off by a dropped connection or a block before it counts as failed. */
+private const val MOST_TRIES = 5
 
 /** Where a song stands in the download queue. */
 enum class DownloadState { Queued, Downloading, Done, Failed }
@@ -76,13 +80,22 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     private var indexRead = false
     private val state = MutableStateFlow(read())
 
+    /** How many times each song has been put off by a dropped connection or a block, since the app started. */
+    private val putOff = ConcurrentHashMap<String, Int>()
+
     /** Held while songs are fetched, so a job being stopped and the next one never overlap. */
     private val running = Mutex()
 
     init {
         // Files left behind by a song taken out as it downloaded, or a stopped job. Not if the index
         // couldn't be read, since every download would look left behind.
-        if (indexRead) scope.launch(Dispatchers.IO) { running.withLock { sweep() } }
+        if (indexRead) {
+            scope.launch(Dispatchers.IO) {
+                running.withLock { sweep() }
+                // Songs still waiting with no job left to fetch them.
+                if (state.value.values.any { it.state == DownloadState.Queued }) start(ExistingWorkPolicy.KEEP)
+            }
+        }
     }
 
     /** Every song in the downloads, by video id, updating as they change. */
@@ -98,18 +111,30 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     /** Where each song stands, by video id; unlike [all], it doesn't change as a song's progress does. */
     val states: Flow<Map<String, DownloadState>> = state.map { all -> all.mapValues { it.value.state } }.distinctUntilChanged()
 
-    /** Adds [tracks] (those not already there, and failed ones again) to the downloads and starts fetching them. */
+    /**
+     * Adds [tracks] (those not already there, and failed ones again) to the downloads and starts
+     * fetching them, at once even if the job was waiting to try again.
+     */
     fun enqueue(tracks: List<Track>) {
+        tracks.forEach { putOff.remove(it.id) }
         state.update { now ->
             now + tracks.filter { now[it.id] == null || now[it.id]?.state == DownloadState.Failed }.associate { it.id to Download(it, DownloadState.Queued) }
         }
-        scope.launch(Dispatchers.IO) { save() }
+        scope.launch(Dispatchers.IO) {
+            save()
+            // After a job that's going, which may be just finishing and miss these songs; in place
+            // of one that's waiting.
+            start(if (running.isLocked) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE)
+        }
+    }
+
+    /** Asks Android to run [DownloadWorker] once there's a connection; [policy] is for when it's been asked already. */
+    private fun start(policy: ExistingWorkPolicy) {
         val work = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.MINUTES)
             .build()
-        // After a job that's already going, which may be just finishing and miss these songs.
-        WorkManager.getInstance(context).enqueueUniqueWork("downloads", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+        WorkManager.getInstance(context).enqueueUniqueWork("downloads", policy, work)
     }
 
     /** Takes a song out of the downloads, deleting its file. */
@@ -125,7 +150,8 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
     /**
      * Fetches every queued song, one at a time. Run by [DownloadWorker]. If the connection drops,
      * YouTube is blocking, or Android stops the job, the song goes back in the queue for the next
-     * run; only one that can't be fetched counts as failed.
+     * run. One put off like that goes behind the others, so it can't hold them up, and after
+     * [MOST_TRIES] times it counts as failed, as does one that can't be fetched.
      */
     suspend fun runQueue(source: MusicSource) = running.withLock {
         while (true) {
@@ -145,9 +171,20 @@ class Downloads(private val context: Context, private val client: OkHttpClient, 
                 // Taken out of the downloads just as it finished.
                 if (id !in state.value) file.delete()
             } catch (e: Exception) {
-                val later = e is CancellationException || e is SourceException.Offline || e is SourceException.Blocked
-                set(id) { it.copy(state = if (later) DownloadState.Queued else DownloadState.Failed, progress = 0f) }
-                if (later) throw e
+                if (e is CancellationException) {
+                    set(id) { it.copy(state = DownloadState.Queued, progress = 0f) }
+                    throw e
+                }
+                val passing = e is SourceException.Offline || e is SourceException.Blocked
+                val tries = if (passing) putOff.merge(id, 1, Int::plus) ?: 1 else 0
+                if (!passing || tries >= MOST_TRIES) {
+                    set(id) { it.copy(state = DownloadState.Failed, progress = 0f) }
+                } else {
+                    state.update { now -> now[id]?.let { (now - id) + (id to it.copy(state = DownloadState.Queued, progress = 0f)) } ?: now }
+                    save()
+                }
+                // Not the next song straight away: it would most likely go the same way.
+                if (passing) throw e
             }
         }
     }
