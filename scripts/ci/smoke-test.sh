@@ -59,6 +59,9 @@ tap() {
     return 0
   fi
   echo "::warning title=Walk-through::Couldn't find \"$*\" on screen; skipped that step."
+  # What was there instead, and what the player has said lately.
+  python3 -c 'import sys,xml.etree.ElementTree as E; print("On screen:", " | ".join(dict.fromkeys(t for t in (n.get("text") or n.get("content-desc") for n in E.parse(sys.argv[1]).iter("node")) if t)))' "$OUT/ui.xml" 2> /dev/null || true
+  adb logcat -d -s PluckPlayer | grep -v "	at " | tail -8 | cut -c1-200
   return 1
 }
 
