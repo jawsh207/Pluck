@@ -34,7 +34,7 @@ jobs:
       current: ${{ steps.find.outputs.current }}
       pending: ${{ steps.find.outputs.pending }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: find
@@ -56,10 +56,11 @@ jobs:
     with:
       ref: ${{ needs.find.outputs.tag }}
 
-  # Broken: try the extractor's dev branch on main's code, unless main already uses it.
+  # Broken: try the extractor's dev branch on main's code, unless main already uses it. Only when
+  # a YouTube test failed: a library that couldn't be downloaded is no reason to ship a hotfix.
   try-dev:
     needs: [find, released]
-    if: ${{ always() && needs.released.result == 'failure' && needs.find.outputs.dev != needs.find.outputs.current }}
+    if: ${{ always() && needs.released.result == 'failure' && needs.released.outputs.youtube_failed != 'false' && needs.find.outputs.dev != needs.find.outputs.current }}
     uses: ./.github/workflows/live-tests.yml
     with:
       ref: main
@@ -70,7 +71,7 @@ jobs:
     if: ${{ always() && needs.try-dev.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
       - env:
@@ -119,6 +120,7 @@ jobs:
           RELEASED: ${{ needs.released.result }}
           DEV: ${{ needs.try-dev.result }}
           TAG: ${{ needs.find.outputs.tag }}
+          YOUTUBE_FAILED: ${{ needs.released.outputs.youtube_failed }}
           PLAYBACK: ${{ needs.released.outputs.playback_checked }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -132,6 +134,10 @@ jobs:
           if [ "$DEV" = "success" ]; then
             echo "Fixed with the extractor's newest commit; the hotfix release is under way."
             exit 0
+          fi
+          if [ "$YOUTUBE_FAILED" = "false" ]; then
+            echo "::error title=Couldn't check YouTube::The tests couldn't be built or run, so this says nothing about YouTube. It's tried again tomorrow night."
+            exit 1
           fi
           gh label create youtube-broken --color B60205 --description "The nightly YouTube check is failing" 2>/dev/null || true
           OPEN=$(gh issue list --label youtube-broken --state open --json number --jq '.[0].number')

@@ -6,7 +6,8 @@
 #
 # Checks YouTube refused with its "confirm you're not a bot" page (it does this to data-centre
 # machines such as GitHub's) are skipped by the tests; this reports them as a warning and sets
-# the step output playback_checked=false, so it's clear what wasn't tested.
+# the step output playback_checked=false, so it's clear what wasn't tested. When it fails, the step
+# output youtube_failed says whether a test did, rather than the build or a library's download.
 set -uo pipefail
 RESULTS=app/build/test-results/testDebugUnitTest/TEST-app.music.pluck.extract.LiveYouTubeMusicTest.xml
 
@@ -29,6 +30,8 @@ print(', '.join(names))" "$RESULTS")
 }
 
 run() {
+  # So results from an earlier run are never taken for this one's.
+  rm -f "$RESULTS"
   ./gradlew :app:testDebugUnitTest --tests 'app.music.pluck.extract.LiveYouTubeMusicTest' -Plive "$@" \
     --console=plain 2>&1 | tee live.log
 }
@@ -46,6 +49,9 @@ done
 grep -E '^e: |^ *> (Could not|Received status code)' live.log | sort -u | head -8 | while IFS= read -r line; do
   echo "::error title=Build failed::${line}"
 done
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  if [ -f "$RESULTS" ] && grep -q '<failure' "$RESULTS"; then echo "youtube_failed=true"; else echo "youtube_failed=false"; fi >> "$GITHUB_OUTPUT"
+fi
 # The full reasons (including the extractor's own message, such as where YouTube redirected).
 if [ -f "$RESULTS" ]; then
   python3 - "$RESULTS" <<'PY'

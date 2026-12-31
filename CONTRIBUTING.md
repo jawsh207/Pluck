@@ -90,7 +90,7 @@ pass and the release opens on the emulator:
   run; the issue closes itself once that version or a newer one is in use.
   Changing the version by hand on main releases it too (`auto-release.yml`).
 - **Nightly check** (`youtube-check.yml`): runs the live tests against the latest release. If
-  they fail, it tries the newest commit on the extractor's `dev` branch (JitPack builds it). If
+  a YouTube test fails (not just the build or a download), it tries the newest commit on the extractor's `dev` branch (JitPack builds it). If
   that passes, it writes the commit to `extractor-hotfix.txt` on main and releases. If not, it
   opens a "YouTube support is broken" issue, and closes it once things pass again. It also
   releases an extractor update that reached main without being released.
@@ -102,6 +102,8 @@ pass and the release opens on the emulator:
   updates on Monday mornings. They're squashed into main once the build passes, major ones
   included (for these, the shrunk build and the emulator walk-through run too, so an update that
   crashes the app isn't merged), and go out with the next release. One that fails stays open.
+- **GitHub Actions** are pinned to exact commits, with the version beside each in a comment, so a
+  moved tag can't change what runs next to the signing key. Dependabot updates both.
 - **Updates of GitHub Actions** merge the same way only if the repository has a `MERGE_TOKEN`
   secret, because GitHub doesn't let a workflow's own token change workflow files. Make a
   fine-grained personal access token (GitHub → Settings → Developer settings) for this repository
