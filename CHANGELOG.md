@@ -2,6 +2,48 @@
 
 What changed in each release, newest first. Each section becomes that release's notes.
 
+## 0.3.0
+
+Shuffle plays every song, music carries on after a lost connection, and downloads are far more
+dependable.
+
+Playing:
+- Shuffle plays the whole list, starting with the song that's on. It used to skip about half
+- Play next and Add to queue go where they say with shuffle on
+- When the connection goes, the song waits for up to ten minutes and carries on when it's back. The
+  player says it's waiting, and you can pause it
+- With no connection, songs are no longer skipped one after another with an "unexpected error"
+- Radio starts reliably after the last song: with shuffle on, when the same song is played again, and
+  when repeat is turned off
+- Play on headphones and on the widget carries on with your queue after Android has closed Pluck
+- Even out volume and the equalizer's Custom levels take effect at once and are kept
+
+Downloads:
+- Big downloads keep going after you leave the app, with a notification saying how many are left
+- A dropped connection no longer fails the whole list. Songs that couldn't be downloaded are listed,
+  with Try again
+- Download all fetches the whole playlist, and asks first for 25 songs or more
+- Cancel all, and Download over Wi-Fi only in Settings
+- A song cut short is never kept as if it were whole
+
+Library and search:
+- Importing a library adds everything or nothing, keeps the dates of songs you'd already liked and
+  doesn't add the same playlist twice
+- Exporting over an older file no longer spoils it
+- Importing a playlist can be cancelled, and carries on when you turn the phone
+- Going back to a search or a long playlist finds it where you left it
+
+Everywhere:
+- Lyrics are timed only when they fit the version you're playing, and clear when the song changes
+- Songs in the queue follow your finger as you drag them
+- Hidden music videos stay hidden after a restart
+- In Android Auto, ask to play a song on Pluck
+- Other apps can no longer read your library through the player
+- Smoother with large libraries and long downloads
+
+New permissions: seeing whether the phone is online, longer downloads, and notifications, which
+Android asks about at your first download. Pluck works without it.
+
 ## 0.2.0
 
 A Home made from your own music, a queue that's still there after a restart, automatic playlists,
