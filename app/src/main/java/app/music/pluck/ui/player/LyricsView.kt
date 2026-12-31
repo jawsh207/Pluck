@@ -1,7 +1,9 @@
 package app.music.pluck.ui.player
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +16,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.music.pluck.PluckApplication
 import app.music.pluck.R
 import app.music.pluck.extract.Lyrics
+import app.music.pluck.extract.LyricsUnavailable
 import app.music.pluck.extract.SourceException
 import app.music.pluck.extract.Track
 import app.music.pluck.extract.lineAt
@@ -45,6 +51,9 @@ private sealed interface LyricsLoad {
     /** No connection. */
     data object Offline : LyricsLoad
 
+    /** LRCLIB can't answer just now. */
+    data object Unavailable : LyricsLoad
+
     /** The lyrics. */
     data class Found(val lyrics: Lyrics) : LyricsLoad
 }
@@ -52,11 +61,13 @@ private sealed interface LyricsLoad {
 /**
  * The song's lyrics in place of its artwork, from LRCLIB. Synced lyrics follow the song: the line
  * being sung is highlighted and kept in view, and tapping a line jumps the song there. Lyrics
- * without timings scroll as plain text. Says so when there are none, or no connection.
+ * without timings scroll as plain text. Says so when there are none, or when they couldn't be fetched,
+ * with Try again.
  */
 @Composable
 fun LyricsView(app: PluckApplication, track: Track, state: PlayerState, modifier: Modifier = Modifier) {
-    val load by produceState<LyricsLoad>(LyricsLoad.Loading, track.id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val load by produceState<LyricsLoad>(LyricsLoad.Loading, track.id, attempt) {
         // Not the last song's while this one's are on their way.
         value = LyricsLoad.Loading
         value = try {
@@ -64,12 +75,15 @@ fun LyricsView(app: PluckApplication, track: Track, state: PlayerState, modifier
                 ?.let { LyricsLoad.Found(it) } ?: LyricsLoad.None
         } catch (_: SourceException) {
             LyricsLoad.Offline
+        } catch (_: LyricsUnavailable) {
+            LyricsLoad.Unavailable
         }
     }
     when (val shown = load) {
         LyricsLoad.Loading -> Box(modifier, contentAlignment = Alignment.Center) { LoadingIndicator() }
         LyricsLoad.None -> Message(stringResource(R.string.lyrics_none), modifier)
-        LyricsLoad.Offline -> Message(stringResource(R.string.error_offline_title), modifier)
+        LyricsLoad.Offline -> Message(stringResource(R.string.error_offline_title), modifier, onRetry = { attempt++ })
+        LyricsLoad.Unavailable -> Message(stringResource(R.string.lyrics_unavailable), modifier, onRetry = { attempt++ })
         is LyricsLoad.Found -> if (shown.lyrics.synced) {
             SyncedLyrics(shown.lyrics, state, modifier)
         } else {
@@ -104,10 +118,11 @@ private fun SyncedLyrics(lyrics: Lyrics, state: PlayerState, modifier: Modifier)
     }
 }
 
-/** A quiet message where the lyrics would be. */
+/** A quiet message where the lyrics would be, with Try again if there's an [onRetry]. */
 @Composable
-private fun Message(text: String, modifier: Modifier) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+private fun Message(text: String, modifier: Modifier, onRetry: (() -> Unit)? = null) {
+    Column(modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
     }
 }

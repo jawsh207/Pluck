@@ -229,6 +229,16 @@ interface PlaylistDao {
         touch(song.playlistId, song.addedAt)
     }
 
+    /** Whether a playlist has [videoId] in it. */
+    @Query("SELECT EXISTS(SELECT 1 FROM playlist_songs WHERE playlistId = :playlistId AND videoId = :videoId)")
+    suspend fun holds(playlistId: Long, videoId: String): Boolean
+
+    /** Adds a song to the end of a playlist it isn't in yet. */
+    @Transaction
+    suspend fun appendOnce(song: PlaylistSong) {
+        if (!holds(song.playlistId, song.videoId)) append(song)
+    }
+
     /** Takes every copy of [videoId] out of a playlist. */
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND videoId = :videoId")
     suspend fun removeFrom(playlistId: Long, videoId: String)

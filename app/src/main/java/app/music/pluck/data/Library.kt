@@ -95,8 +95,8 @@ class Library(private val db: PluckDatabase) {
     /** Deletes a playlist (the songs themselves are YouTube Music's and stay). */
     suspend fun deletePlaylist(id: Long) = playlists.delete(id)
 
-    /** Adds [track] to the end of a playlist. */
-    suspend fun addToPlaylist(id: Long, track: Track) = playlists.append(
+    /** Adds [track] to the end of a playlist, unless it's in it already (tapped twice, say). */
+    suspend fun addToPlaylist(id: Long, track: Track) = playlists.appendOnce(
         PlaylistSong(
             playlistId = id,
             position = 0,

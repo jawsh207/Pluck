@@ -11,6 +11,12 @@
     <!-- The equalizer and volume levelling, applied to Pluck's own sound. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- Carrying on by itself when a lost connection comes back. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Downloading songs the user asked for, for as long as it takes, with a notification meanwhile. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".PluckApplication"
         android:allowBackup="true"
@@ -43,6 +49,12 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Downloads songs. -->
+        <service
+            android:name=".data.DownloadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Play pressed on headphones or a car after Android has closed Pluck: carries on with the last queue. -->
         <receiver
