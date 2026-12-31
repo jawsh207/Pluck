@@ -19,6 +19,8 @@
     <string name="search_no_results_title">Nothing found</string>
     <string name="search_no_results_body">YouTube Music has nothing for “%1$s” here. Try another filter or other words.</string>
     <string name="refresh_failed">Couldn\'t refresh. %1$s.</string>
+    <string name="loading_rest">Loading the rest of the songs…</string>
+    <string name="some_not_loaded">Some of the songs couldn\'t be loaded</string>
     <string name="load_more_failed">Couldn\'t load more. Tap to try again.</string>
 
     <!-- Lists and pages -->

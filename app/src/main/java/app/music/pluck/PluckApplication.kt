@@ -112,6 +112,9 @@ class PluckApplication : Application() {
     /** Evens out the current song's volume again after the setting changes; set by the playback service while it runs. */
     @Volatile var applyLevel: (() -> Unit)? = null
 
+    /** Adds radio if the last song is already playing, after the setting is turned on; set by the playback service while it runs. */
+    @Volatile var checkRadio: (() -> Unit)? = null
+
     override fun onCreate() {
         super.onCreate()
         // Read off the main thread, ready for the first screen and the playback service.

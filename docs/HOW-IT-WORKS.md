@@ -89,7 +89,8 @@ next, Add to queue, Start radio and Go to artist.
 
 ### Albums, playlists and artists
 
-Album and playlist pages load the first part of their songs, then more as you scroll. Albums
+Album and playlist pages load the first part of their songs, then more as you scroll. Shuffle and
+Download all load the rest first. Albums
 number their songs and show the album cover beside each. Play plays from the top, Shuffle in
 random order, and tapping a song plays the list from it.
 
@@ -157,8 +158,8 @@ going online first.
 - **Downloads** (`data/Downloads.kt`): a song's best audio file fetched for offline listening
   into the app's own files, in pieces like streaming (`data/PieceFetcher.kt`), by a WorkManager job
   that waits for a connection. If YouTube stops accepting a song's address part way, a fresh one is
-  looked up. A dropped connection, or YouTube blocking, puts the song back in the queue for later;
-  one that can't be downloaded is listed on the Downloads page to try again. A file is only kept if
+  looked up. A dropped connection, or YouTube blocking, puts the song at the back of the
+  queue for later, up to five times; one that can't be downloaded is listed on the Downloads page to try again. A file is only kept if
   all of it came. The index of downloads is a JSON file beside them.
 
 Raising the database's version needs a migration that keeps everyone's library; the layout of
@@ -170,7 +171,8 @@ Playback runs in `player/PlaybackService.kt`, a media session service: it keeps 
 screen off or the app in the background, with controls in the notification, on the lock screen
 and on headphones and watches. Android Auto connects to it too: it offers a tree of Liked songs,
 Recently played, Downloads and playlists (automatic ones and yours) to browse, and playing one
-queues the whole list. The notification has a heart that likes the song playing, and follows
+queues the whole list. Asked by voice to play something, it plays the best match with radio after
+it. Other apps can't read the library through it. The notification has a heart that likes the song playing, and follows
 likes made in the app.
 The home-screen widget (`player/PlayerWidget.kt`) shows what's playing and sends previous,
 play/pause and next to it. Play on headphones or in a car carries on with the last queue even after Android
@@ -216,7 +218,8 @@ song is found, so it never holds a song up), evens out the volume: loud songs ar
 down and quiet ones up a little (`player/AudioEffects.kt`, which also runs the equalizer). The
 sleep timer (`player/SleepTimer.kt`) pauses after some minutes or at the end of the song.
 
-Lyrics come from LRCLIB (`extract/Lyrics.kt`), a free, open collection with timings; the lyrics
+Lyrics come from LRCLIB (`extract/Lyrics.kt`), a free, open collection with timings, which are only
+used if they're for a version as long as the song; the lyrics
 view (`ui/player/LyricsView.kt`) follows the song's position. Queue songs can be dragged to a new
 place (`ui/player/QueueList.kt`). Dragging Now playing down shrinks it towards the mini player's
 artwork, and letting go there closes it; dragging the mini player up does the reverse, Now playing
@@ -239,7 +242,8 @@ The service also keeps the queue going:
 - If YouTube won't play a song at all and there's another after it, that one plays instead.
 - When the last song to play starts, YouTube Music's radio for it is added after it (what
   YouTube Music's own "up next" fills with). Songs already in the queue aren't added again.
-  Radio isn't added while repeat is on. Plain YouTube's suggested videos are never used, since
+  Radio isn't added while repeat is on. If it can't be fetched, it's asked for
+  again while the song plays. Plain YouTube's suggested videos are never used, since
   they aren't all music.
 
 ## Talking to YouTube

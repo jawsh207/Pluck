@@ -64,6 +64,17 @@ class PieceFetcherTest {
         assertThrows(DownloadFailed::class.java) { fetch(renew = { address("fresh") }) { reply(it, 403) } }
     }
 
+    @Test fun aFileThatKeepsStartingAgainFails() {
+        var asked = 0
+        assertThrows(DownloadFailed::class.java) {
+            // No length in the address, so a fresh one can't be known to be the same file.
+            fetch(address("first", length = null), renew = { address("fresh", length = null) }) {
+                check(++asked < 50) { "Never stops" }
+                if (start(it) > 0) reply(it, 403) else piece(it)
+            }
+        }
+    }
+
     @Test fun aSongCutShortFails() {
         assertThrows(DownloadFailed::class.java) { fetch { if (start(it) == 0L) piece(it) else reply(it, 206) } }
         assertThrows(DownloadFailed::class.java) { fetch { reply(it, 200, song.copyOf(1000)) } }

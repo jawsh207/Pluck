@@ -33,6 +33,7 @@ import app.music.pluck.data.DownloadState
 import app.music.pluck.data.describeError
 import app.music.pluck.data.toTrack
 import app.music.pluck.extract.PlayableAudio
+import app.music.pluck.extract.SearchFilter
 import app.music.pluck.extract.SourceException
 import app.music.pluck.extract.Track
 import app.music.pluck.extract.videoUrlOf
@@ -71,6 +72,10 @@ private const val MAX_SKIPS = 3
 
 /** After a reload, the same song isn't reloaded again for this long, so a real outage doesn't loop. */
 private const val RELOAD_GAP_MS = 120_000L
+
+/** How long to wait before asking for radio again when it couldn't be fetched, and the longest that grows to. */
+private const val RADIO_RETRY_MS = 10_000L
+private const val RADIO_RETRY_MOST_MS = 60_000L
 
 /** How often the place in the song is saved while it plays. */
 private const val SAVE_PLACE_MS = 10_000L
@@ -177,7 +182,8 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.setShuffleOrder(player.queueOrder(emptyList()))
-        player.addListener(QueueKeeper(player))
+        val keeper = QueueKeeper(player)
+        player.addListener(keeper)
         app.effects.attach(player.audioSessionId)
         app.servicePlayer = player
         app.sleepTimer.player = player
@@ -204,6 +210,8 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
+        // Radio was turned on in Settings, perhaps with the last song already playing.
+        app.checkRadio = keeper::topUpWithRadio
         // Volume levelling was turned on or off in Settings.
         app.applyLevel = {
             player.currentMediaItem?.mediaId?.let(::findLoudness)
@@ -265,6 +273,7 @@ class PlaybackService : MediaLibraryService() {
         session?.player?.let(::savePlace)
         app.reopenQueue = null
         app.applyLevel = null
+        app.checkRadio = null
         app.effects.release()
         app.servicePlayer = null
         app.sleepTimer.player = null
@@ -428,6 +437,9 @@ class PlaybackService : MediaLibraryService() {
 
     /** Retries stuck and expired songs, skips unplayable ones, keeps the queue going with radio, and keeps the rest in step. */
     private inner class QueueKeeper(private val player: ExoPlayer) : Player.Listener {
+        /** How many songs were queued at the last change, to tell when some were added. */
+        private var count = 0
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // After an error the player stops; moving to another song should play it, not sit there.
             if (mediaItem != null && player.playbackState == Player.STATE_IDLE && player.playerError != null) player.prepare()
@@ -465,7 +477,10 @@ class PlaybackService : MediaLibraryService() {
             if (count > 0) player.setShuffleOrder(player.queueOrder(shuffledFrom(player.currentMediaItemIndex, count)))
         }
 
-        override fun onRepeatModeChanged(repeatMode: Int) = app.queueMemory.write(savedQueueOf(player))
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            app.queueMemory.write(savedQueueOf(player))
+            topUpWithRadio()
+        }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // The sleep timer's "end of song" paused the music.
@@ -484,6 +499,10 @@ class PlaybackService : MediaLibraryService() {
                 newQueue = false
                 if (player.shuffleModeEnabled) shuffleFromCurrent()
             }
+            // Songs added once the queue had finished play next, rather than the last one again.
+            val added = player.mediaItemCount > count
+            count = player.mediaItemCount
+            if (added && player.playbackState == Player.STATE_ENDED && player.hasNextMediaItem()) player.seekToNextMediaItem()
             app.queueMemory.write(savedQueueOf(player))
             topUpWithRadio()
         }
@@ -515,8 +534,11 @@ class PlaybackService : MediaLibraryService() {
             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) updateWidget(player)
         }
 
-        /** Adds radio after the last song to play (in shuffled order, when shuffled) once it's playing, once per song. */
-        private fun topUpWithRadio() {
+        /**
+         * Adds radio after the last song to play (in shuffled order, when shuffled) once it's
+         * playing, once per song. With no connection, it's asked for again while the song lasts.
+         */
+        fun topUpWithRadio() {
             val count = player.mediaItemCount
             if (count == 0) {
                 // The player was closed: radio still on its way mustn't start the queue again, and
@@ -526,21 +548,19 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             if (player.repeatMode != Player.REPEAT_MODE_OFF || !app.playerPrefs.radio) return
-            if (player.hasNextMediaItem()) return
+            if (player.hasNextMediaItem()) {
+                // The song played last before may be played on its own again, and then needs radio again.
+                radioSeed = null
+                return
+            }
             val seed = player.currentMediaItem?.mediaId ?: return
             if (seed == radioSeed) return
             radioSeed = seed
             radioJob?.cancel()
             radioJob = scope.launch {
-                val radio = try {
-                    app.source.radio(seed)
-                } catch (_: SourceException) {
-                    // No radio this time; the next song that ends the queue tries again.
-                    radioSeed = null
-                    return@launch
-                }
+                val radio = radioFor(seed)
                 // Another queue, or more songs, came while it was on its way.
-                if (player.currentMediaItem?.mediaId != seed || player.hasNextMediaItem()) {
+                if (radio == null || !isLast(seed)) {
                     radioSeed = null
                     return@launch
                 }
@@ -548,6 +568,29 @@ class PlaybackService : MediaLibraryService() {
                 val hidden = app.notInterested.current()
                 val wanted = radio.filterNot { hidden.hides(it) || (it.isVideo && !app.playerPrefs.showVideos) }
                 player.addMediaItems(radioAdditions(queued, wanted).map(::mediaItemFor))
+            }
+        }
+
+        /** Whether the song [id] is the current one, with none after it. */
+        private fun isLast(id: String) = player.currentMediaItem?.mediaId == id && !player.hasNextMediaItem()
+
+        /**
+         * Radio for [seed]. If YouTube can't be reached or is blocking, it's asked again after a
+         * wait for as long as the song is playing with nothing after it; null if that never works.
+         */
+        private suspend fun radioFor(seed: String): List<Track>? {
+            var wait = RADIO_RETRY_MS
+            while (true) {
+                try {
+                    return app.source.radio(seed)
+                } catch (e: SourceException) {
+                    if (e !is SourceException.Offline && e !is SourceException.Blocked) return null
+                }
+                do {
+                    delay(wait)
+                    if (!isLast(seed) || player.playbackState == Player.STATE_ENDED) return null
+                } while (!player.playWhenReady)
+                wait = (wait * 2).coerceAtMost(RADIO_RETRY_MOST_MS)
             }
         }
     }
@@ -562,9 +605,20 @@ class PlaybackService : MediaLibraryService() {
      * songs. A song picked from a list plays the whole list from it.
      */
     private inner class Callback : MediaLibrarySession.Callback {
-        /** The system's own controls (and this app) may also like the song playing. */
+        /**
+         * The system's own controls, Android Auto and this app may control playback, like the song
+         * playing and browse the library. Any other app is turned away; one using Android's older
+         * media controls (which headphones and cars come through too) may only control playback, so
+         * what the user likes and has played isn't there for every app on the phone to read.
+         */
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            if (!controller.isTrusted && controller.packageName != packageName) return super.onConnect(session, controller)
+            val known = controller.isTrusted || controller.packageName == packageName ||
+                session.isMediaNotificationController(controller) || session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
+            if (!known) {
+                if (controller.controllerVersion != MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION) return MediaSession.ConnectionResult.reject()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS).build()
+            }
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(LIKE_COMMAND).build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
         }
@@ -601,9 +655,19 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            // A song picked in a browsed list ("liked|<id>") plays the whole list from it.
             // Starting at a chosen song, a shuffled queue plays from it.
             newQueue = startIndex != C.INDEX_UNSET || mediaItems.singleOrNull()?.mediaId?.contains('|') == true
+            // Asked for by voice ("play … on Pluck").
+            val spoken = mediaItems.singleOrNull()?.takeIf { it.mediaId.isEmpty() }?.requestMetadata
+            if (spoken != null && spoken.mediaUri == null) {
+                newQueue = true
+                return later {
+                    val tracks = tracksFor(spoken.searchQuery.orEmpty())
+                    if (tracks.isEmpty()) throw NoSuchElementException("Nothing found")
+                    MediaSession.MediaItemsWithStartPosition(tracks.map(::mediaItemFor), 0, C.TIME_UNSET)
+                }
+            }
+            // A song picked in a browsed list ("liked|<id>") plays the whole list from it.
             val single = mediaItems.singleOrNull()?.mediaId
             val parent = single?.substringBefore('|', "")?.takeIf { it.isNotEmpty() }
             if (single == null || parent == null) return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
@@ -658,6 +722,16 @@ class PlaybackService : MediaLibraryService() {
             val from = (page * pageSize).coerceIn(0, children.size)
             val to = (from + pageSize.coerceAtLeast(1)).coerceAtMost(children.size)
             LibraryResult.ofItemList(ImmutableList.copyOf(children.subList(from, to)), params)
+        }
+
+        /**
+         * What to play for words spoken to Android Auto: the best match for them, with radio after
+         * it; or, asked just to play music, the liked songs (or what was played lately).
+         */
+        private suspend fun tracksFor(words: String): List<Track> = if (words.isBlank()) {
+            app.library.likedSongs().first().ifEmpty { app.library.recentlyPlayed(100).first() }
+        } else {
+            app.source.search(words.trim(), SearchFilter.Songs).items.filterIsInstance<Track>().take(1)
         }
 
         /** The folders at the top of the library. */

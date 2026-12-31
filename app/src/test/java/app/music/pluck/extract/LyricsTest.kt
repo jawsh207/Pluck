@@ -1,5 +1,7 @@
 package app.music.pluck.extract
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -37,6 +39,25 @@ class LyricsTest {
         assertEquals("Get Lucky", cleanTitle("Get Lucky (Official Video)"))
         assertEquals("Hey Jude", cleanTitle("Hey Jude [Remastered 2015]"))
         assertEquals("Song (feat. Someone)", cleanTitle("Song (feat. Someone)"))
+    }
+
+    @Test fun searchedLyricsMatchTheSongsLength() {
+        fun entry(length: Int, synced: String?, plain: String) =
+            """{"duration":$length,"syncedLyrics":${synced?.let { "\"$it\"" }},"plainLyrics":"$plain"}"""
+        fun best(seconds: Long, vararg entries: String) =
+            bestLyrics(Json.parseToJsonElement(entries.joinToString(",", "[", "]")).jsonArray, seconds)
+
+        val live = entry(300, "[00:09.00] Live", "Live")
+        val album = entry(201, "[00:05.00] Album", "Album")
+        val wordsOnly = entry(200, null, "Words")
+        assertEquals("Album", best(200, live, wordsOnly, album)!!.lines.single().text)
+        // Only a longer version is timed: its words are shown, but not its timings.
+        val other = best(200, live)!!
+        assertEquals(false, other.synced)
+        assertEquals("Live", other.plain)
+        assertEquals("Words", best(200, live, wordsOnly)!!.plain)
+        assertEquals(true, best(-1, live)!!.synced)
+        assertNull(best(200))
     }
 
     @Test fun playlistLinks() {

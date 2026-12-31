@@ -13,6 +13,9 @@ import okhttp3.Request
 /** How much of a song is fetched per request: YouTube's servers refuse or slow whole-file requests. */
 internal const val PIECE = 1L shl 20
 
+/** How many times a file is started again from the beginning because its fresh address was for a different one. */
+private const val MOST_RESTARTS = 2
+
 /** A download YouTube refused, or that came out incomplete; trying again at once wouldn't help. */
 class DownloadFailed(message: String) : Exception(message)
 
@@ -24,7 +27,8 @@ class DownloadFailed(message: String) : Exception(message)
  *
  * Returns false if [wanted] says the song isn't wanted any more. Throws [SourceException.Offline]
  * if the connection drops, [SourceException.Blocked] if YouTube asks to slow down, and
- * [DownloadFailed] if YouTube refuses the same piece twice or the file comes out short, so half a
+ * [DownloadFailed] if YouTube refuses the same piece twice, keeps giving a different file
+ * ([MOST_RESTARTS]), or the file comes out short, so half a
  * song is never taken for a whole one. Blocks while fetching.
  */
 suspend fun fetchInPieces(
@@ -40,6 +44,7 @@ suspend fun fetchInPieces(
     var length = lengthIn(url)
     var at = 0L
     var renewedAt = -1L
+    var restarts = 0
     FileOutputStream(part).use { out ->
         while (length < 0 || at < length) {
             currentCoroutineContext().ensureActive()
@@ -51,6 +56,7 @@ suspend fun fetchInPieces(
                     if (renewedAt == at) throw DownloadFailed("HTTP ${piece.code}")
                     val fresh = renew()
                     if (!sameAudio(url, fresh)) {
+                        if (at > 0 && ++restarts > MOST_RESTARTS) throw DownloadFailed("A different file each time")
                         out.channel.truncate(0)
                         at = 0
                         length = lengthIn(fresh)
