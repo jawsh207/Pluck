@@ -147,8 +147,8 @@ if said "Found\|Looking up"; then
   # its service; sent from here, that has to be allowed first.
   adb shell cmd deviceidle tempwhitelist -d 60000 "$PKG"
   adb shell am broadcast -a "$PKG.widget.PLAY" -n "$PKG/.player.PlayerWidget"
-  if ! expect "Waiting for a connection" 60 "With no connection, the song should wait for one after play was pressed on the widget."; then
-    adb logcat -d | grep -iE "pluck|MediaSession|MediaButton|ForegroundService" | tail -40
+  if ! expect "Waiting for a connection" 40 "With no connection, the song should wait for one after play was pressed on the widget."; then
+    adb logcat -d | grep -iE "ForegroundService|MediaButton" | tail -20
   fi
   adb shell cmd connectivity airplane-mode disable
   expect "Connected; carrying on" 90 "The song should carry on once the connection is back."

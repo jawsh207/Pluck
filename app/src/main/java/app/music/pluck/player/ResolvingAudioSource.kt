@@ -1,6 +1,7 @@
 package app.music.pluck.player
 
 import android.os.Handler
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
@@ -36,7 +37,7 @@ class ResolvingAudioSource(
     private var handler: Handler? = null
     private var pending: Future<*>? = null
     private var child: MediaSource? = null
-    private var error: IOException? = null
+    private var failure: LookupFailure? = null
 
     @Volatile private var released = false
 
@@ -52,7 +53,7 @@ class ResolvingAudioSource(
     /** Looks the song's audio up (on [executor]) and prepares the real source from it. */
     private fun lookUp() {
         val playerThread = handler ?: return
-        error = null
+        failure = null
         pending = executor.submit {
             val result = runCatching { resolve(mediaItem.mediaId) }
             playerThread.post {
@@ -63,21 +64,23 @@ class ResolvingAudioSource(
                         child = source
                         prepareChildSource(Unit, source)
                     },
-                    onFailure = { e -> error = e as? IOException ?: IOException(e.message, e) },
+                    onFailure = { e -> failure = LookupFailure(e as? IOException ?: IOException(e.message, e), SystemClock.elapsedRealtime()) },
                 )
             }
         }
     }
 
     /**
-     * Reports a failed lookup once. The player stays prepared after an error, so this source isn't
+     * Reports a failed lookup. The player stays prepared after an error, so this source isn't
      * prepared again when play is pressed; the lookup is started again here instead, so trying
-     * again really does try again (a passing hiccup doesn't leave the song stuck).
+     * again really does try again (a passing hiccup doesn't leave the song stuck). It's asked for
+     * the error many times over, though, and not only to act on it, so the lookup is only started
+     * again when [LookupFailure] says this is a new try.
      */
     override fun maybeThrowSourceInfoRefreshError() {
-        error?.let {
+        failure?.let {
+            if (!it.isNewTry(SystemClock.elapsedRealtime())) throw it.error
             lookUp()
-            throw it
         }
         super.maybeThrowSourceInfoRefreshError()
     }
@@ -100,8 +103,32 @@ class ResolvingAudioSource(
         handler?.removeCallbacksAndMessages(null)
         handler = null
         child = null
-        error = null
+        failure = null
         super.releaseSourceInternal()
+    }
+}
+
+/** The player asks a song that's playing or up next for its error at least this often while it's running. */
+private const val ASKED_WITHIN_MS = 1_500L
+
+/** A song up next whose lookup failed is looked up again this long after, while the one before it plays. */
+private const val STALE_MS = 15_000L
+
+/**
+ * A lookup that failed with [error] at [failedAt]. The player asks for the error every moment, both
+ * to see whether there is one and to stop because of it, so handing it over once isn't enough: the
+ * first time may only have been to see, and the player would wait for the song for ever. It's
+ * a new try when the player hasn't asked for a while (it had stopped, and play was pressed), or
+ * when the failure is an old one of a song that's still to come.
+ */
+class LookupFailure(val error: IOException, private val failedAt: Long) {
+    private var askedAt: Long? = null
+
+    /** Whether the player asking at [now] should look the song up again, rather than be given [error]. */
+    fun isNewTry(now: Long): Boolean {
+        val stopped = askedAt?.let { now - it > ASKED_WITHIN_MS } ?: false
+        askedAt = now
+        return stopped || now - failedAt > STALE_MS
     }
 }
 
