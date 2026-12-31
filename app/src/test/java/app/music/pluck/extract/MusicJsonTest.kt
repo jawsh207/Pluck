@@ -169,6 +169,16 @@ class MusicJsonTest {
         assertEquals(listOf("Daft Punk", "Someone Else"), playlist.tracks.items.map { it.artist })
     }
 
+    @Test fun songCounts() {
+        assertEquals(123L, songCountIn("123 songs • 7 hours"))
+        assertEquals(123L, songCountIn("1.2M views • 123 songs • 7 hours"))
+        assertEquals(1234L, songCountIn("1,234 songs • 80+ hours"))
+        assertEquals(1234L, songCountIn("12 k vues • 1\u202F234 titres • 80 heures"))
+        assertEquals(12L, songCountIn("12 songs"))
+        assertNull(songCountIn(null))
+        assertNull(songCountIn("No songs"))
+    }
+
     @Test fun suggestions() {
         val answer = json(
             """{"contents":[{"searchSuggestionsSectionRenderer":{"contents":[

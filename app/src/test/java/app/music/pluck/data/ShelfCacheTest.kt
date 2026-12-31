@@ -17,7 +17,7 @@ class ShelfCacheTest {
             "Quick picks",
             listOf(
                 Track("https://music.youtube.com/watch?v=a1", "a1", "Get Lucky", "Daft Punk", "https://www.youtube.com/channel/UCdp", "https://lh3.googleusercontent.com/a", 369),
-                Track("https://music.youtube.com/watch?v=a2", "a2", "Unknown length", "", null, null, -1),
+                Track("https://music.youtube.com/watch?v=a2", "a2", "Unknown length", "", null, null, -1, isVideo = true),
             ),
         ),
         Shelf(

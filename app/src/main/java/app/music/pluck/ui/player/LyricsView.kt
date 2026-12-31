@@ -16,8 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -55,6 +57,8 @@ private sealed interface LyricsLoad {
 @Composable
 fun LyricsView(app: PluckApplication, track: Track, state: PlayerState, modifier: Modifier = Modifier) {
     val load by produceState<LyricsLoad>(LyricsLoad.Loading, track.id) {
+        // Not the last song's while this one's are on their way.
+        value = LyricsLoad.Loading
         value = try {
             app.lyrics.lyrics(track.title, track.artist, track.durationSeconds.takeIf { it > 0 } ?: (state.durationMs / 1000))
                 ?.let { LyricsLoad.Found(it) } ?: LyricsLoad.None
@@ -82,7 +86,8 @@ fun LyricsView(app: PluckApplication, track: Track, state: PlayerState, modifier
 @Composable
 private fun SyncedLyrics(lyrics: Lyrics, state: PlayerState, modifier: Modifier) {
     val list = rememberLazyListState()
-    val current = lineAt(lyrics.lines, state.positionMs)
+    // Worked out as the song plays, but only redrawn when the line changes.
+    val current by remember(lyrics, state) { derivedStateOf { lineAt(lyrics.lines, state.positionMs) } }
     // The line being sung stays near the top third.
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)) {

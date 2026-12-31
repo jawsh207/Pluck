@@ -94,6 +94,12 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
     var keepHistory by remember { mutableStateOf(player.keepHistory) }
     val hidden by remember { app.notInterested.all }.collectAsState(initial = emptyList())
     var levelVolume by remember { mutableStateOf(player.levelVolume) }
+    // Heard at once, on the song playing.
+    fun setLevel(on: Boolean) {
+        levelVolume = on
+        player.levelVolume = on
+        app.applyLevel?.invoke()
+    }
     var showVideos by app.showVideos
     val cacheCleared = stringResource(R.string.settings_cache_cleared)
     val exported = stringResource(R.string.settings_exported)
@@ -106,23 +112,21 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
         scope.launch {
             val ok = runCatching {
                 val text = encodeLibrary(app.library.snapshot())
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
+                // Cleared first ("t"), so saving over a longer file leaves none of it at the end.
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
             }.isSuccess
             messenger.show(if (ok) exported else exportFailed)
         }
     }
     val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val snapshot = runCatching {
-                withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }
-            }.getOrNull()?.let(::decodeLibrary)
-            if (snapshot == null) {
-                messenger.show(importFailed)
-            } else {
-                app.library.restore(snapshot)
-                messenger.show(context.getString(R.string.settings_imported, snapshot.liked.size, snapshot.playlists.size))
-            }
+        // On the app's own scope, so leaving Settings doesn't stop it.
+        app.appScope.launch(Dispatchers.IO) {
+            val message = runCatching {
+                val snapshot = decodeLibrary(app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })!!
+                app.getString(R.string.settings_imported, snapshot.liked.size, app.library.restore(snapshot))
+            }.getOrDefault(importFailed)
+            messenger.show(message)
         }
     }
     val historyCleared = stringResource(R.string.settings_history_cleared)
@@ -171,8 +175,8 @@ fun SettingsScreen(app: PluckApplication, onBack: () -> Unit, onEqualizer: () ->
                 ListRow(
                     Icons.Outlined.GraphicEq, stringResource(R.string.settings_level), segmentShape(2, 6), row,
                     summary = stringResource(R.string.settings_level_summary),
-                    onClick = { levelVolume = !levelVolume; player.levelVolume = levelVolume },
-                    trailing = { Switch(checked = levelVolume, onCheckedChange = { levelVolume = it; player.levelVolume = it }) },
+                    onClick = { setLevel(!levelVolume) },
+                    trailing = { Switch(checked = levelVolume, onCheckedChange = ::setLevel) },
                 )
             }
             item(key = "videos") {

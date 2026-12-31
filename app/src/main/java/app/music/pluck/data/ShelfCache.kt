@@ -88,6 +88,7 @@ private fun encodeItem(item: MusicItem): JsonObject = buildJsonObject {
             put("artistUrl", item.artistUrl)
             put("artworkUrl", item.artworkUrl)
             put("durationSeconds", item.durationSeconds)
+            if (item.isVideo) put("isVideo", true)
         }
         is CollectionSummary -> {
             put("kind", "collection")
@@ -120,6 +121,7 @@ private fun decodeItem(json: JsonObject): MusicItem {
             artistUrl = text("artistUrl"),
             artworkUrl = text("artworkUrl"),
             durationSeconds = number("durationSeconds"),
+            isVideo = text("isVideo") == "true",
         )
         "collection" -> CollectionSummary(
             url = url,

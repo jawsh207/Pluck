@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,8 +55,10 @@ fun QueueList(state: PlayerState) {
     // While dragging: the queue as it's being rearranged, which song is held, and how far it's
     // been pulled from where it now sits.
     var order by remember(state.queue) { mutableStateOf(state.queue) }
-    var held by remember { mutableStateOf<QueueEntry?>(null) }
-    var pull by remember { mutableFloatStateOf(0f) }
+    var held by remember(state.queue) { mutableStateOf<QueueEntry?>(null) }
+    var pull by remember(state.queue) { mutableFloatStateOf(0f) }
+    // How tall a row is; they're all the same.
+    var rowHeight by remember { mutableFloatStateOf(0f) }
     val canMove = !state.shuffle
     // Opens with the current song near the top.
     LaunchedEffect(Unit) {
@@ -76,6 +79,7 @@ fun QueueList(state: PlayerState) {
                 Modifier
                     .then(if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = pull; shadowElevation = 8f } else Modifier.animateItem())
                     .fillMaxWidth()
+                    .onSizeChanged { rowHeight = it.height.toFloat() }
                     .background(if (current || dragging) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
                     .clickable {
                         state.player.seekTo(entry.index, 0)
@@ -89,7 +93,7 @@ fun QueueList(state: PlayerState) {
                         Icons.Rounded.DragHandle,
                         stringResource(R.string.drag_to_move),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(48.dp).padding(12.dp).pointerInput(entry) {
+                        modifier = Modifier.size(48.dp).pointerInput(entry, state.queue) {
                             detectDragGestures(
                                 onDragStart = {
                                     held = entry
@@ -99,8 +103,8 @@ fun QueueList(state: PlayerState) {
                                     change.consume()
                                     pull += amount.y
                                     // Past half a row, the held song swaps places with its neighbour.
-                                    val rowHeight = size.height.toFloat().coerceAtLeast(1f) + 16.dp.toPx()
                                     val from = order.indexOf(entry)
+                                    if (rowHeight <= 0f) return@detectDragGestures
                                     if (pull > rowHeight / 2 && from < order.lastIndex) {
                                         order = moved(order, from, from + 1)
                                         pull -= rowHeight
@@ -123,7 +127,7 @@ fun QueueList(state: PlayerState) {
                                     order = state.queue
                                 },
                             )
-                        },
+                        }.padding(12.dp),
                     )
                 } else {
                     Spacer(Modifier.width(12.dp))

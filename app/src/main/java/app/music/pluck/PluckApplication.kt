@@ -8,8 +8,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.music.pluck.data.AudioMemory
 import app.music.pluck.data.Downloads
 import app.music.pluck.data.Library
-import app.music.pluck.data.PlaybackLog
 import app.music.pluck.data.NotInterested
+import app.music.pluck.data.PlaybackLog
 import app.music.pluck.data.PluckDatabase
 import app.music.pluck.data.ShelfCache
 import app.music.pluck.extract.CachingMusicSource
@@ -26,6 +26,7 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /** How much played music the song cache keeps before dropping the least recently played. */
@@ -91,7 +92,7 @@ class PluckApplication : Application() {
     val audioMemory: AudioMemory by lazy { AudioMemory(cacheDir) }
 
     /** Songs downloaded for offline listening. */
-    val downloads: Downloads by lazy { Downloads(this, httpClient) }
+    val downloads: Downloads by lazy { Downloads(this, httpClient, appScope) }
 
     /** The equalizer and volume levelling. */
     val effects: AudioEffects by lazy { AudioEffects(playerPrefs) }
@@ -108,8 +109,16 @@ class PluckApplication : Application() {
     /** Puts a queue the user just closed back, playing if [play]; set by the playback service while it runs. */
     @Volatile var reopenQueue: ((queue: SavedQueue, play: Boolean) -> Unit)? = null
 
+    /** Evens out the current song's volume again after the setting changes; set by the playback service while it runs. */
+    @Volatile var applyLevel: (() -> Unit)? = null
+
     override fun onCreate() {
         super.onCreate()
+        // Read off the main thread, ready for the first screen and the playback service.
+        appScope.launch(Dispatchers.IO) {
+            queueMemory.preload()
+            downloads
+        }
         Shortcut.offer(this)
     }
 }

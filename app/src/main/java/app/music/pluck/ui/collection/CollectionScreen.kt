@@ -69,9 +69,9 @@ import kotlinx.coroutines.launch
  * songs loaded so far. The title shrinks into the bar as the page scrolls, as in Siphon.
  */
 @Composable
-fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
+fun CollectionScreen(url: String, states: CollectionStates, library: Library, onBack: () -> Unit, miniPlayer: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
-    val state = remember(url) { CollectionState(url, source, scope).also { it.load() } }
+    val state = remember(url) { states.of(url) }
     val player = LocalPlayerState.current
     val actions = LocalTrackActions.current
     val list = rememberLazyListState()
@@ -157,6 +157,35 @@ fun CollectionScreen(url: String, source: MusicSource, library: Library, onBack:
                 }
             }
         }
+    }
+}
+
+/** How long an album or playlist opened before is shown again as it was, as CachingMusicSource keeps them. */
+private const val FRESH_MS = 30 * 60_000L
+
+/** How many albums and playlists are kept as they were. */
+private const val MOST_KEPT = 8
+
+/**
+ * The albums and playlists opened lately, so going back to one finds every song that had loaded.
+ * Kept by the app's frame; loads run on its [scope].
+ */
+class CollectionStates(private val source: MusicSource, private val scope: CoroutineScope) {
+    private class Kept(val state: CollectionState, val at: Long)
+
+    private val kept = LinkedHashMap<String, Kept>()
+
+    /** The album or playlist at [url] as it was left, or loading if it's new, old or failed to load. */
+    fun of(url: String): CollectionState {
+        val now = System.currentTimeMillis()
+        kept.remove(url)?.takeIf { now - it.at < FRESH_MS && it.state.error == null }?.let {
+            kept[url] = it
+            return it.state
+        }
+        val state = CollectionState(url, source, scope).also { it.load() }
+        kept[url] = Kept(state, now)
+        if (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+        return state
     }
 }
 

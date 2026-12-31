@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The results side of the search screen: runs a search and loads more as the list is scrolled.
- * Lives as long as the search screen; a new search cancels one still loading, so results never
- * arrive out of order.
+ * Kept by the app's frame, so results are still there on coming back to them; a new search cancels
+ * one still loading, so results never arrive out of order.
  */
 @Stable
 class SearchState(private val source: MusicSource, private val scope: CoroutineScope) {
@@ -43,6 +43,9 @@ class SearchState(private val source: MusicSource, private val scope: CoroutineS
     private var next: NextPage? = null
     private var job: Job? = null
 
+    /** Which load is the latest: a cancelled one can finish after the next has started. */
+    private var latest = 0
+
     /** Searches for [query] with [filter], replacing any results. */
     fun search(query: String, filter: SearchFilter) {
         val text = query.trim()
@@ -54,6 +57,7 @@ class SearchState(private val source: MusicSource, private val scope: CoroutineS
         error = null
         loading = true
         loadingMore = false
+        val mine = ++latest
         job = scope.launch {
             try {
                 val part = source.search(text, filter)
@@ -62,7 +66,7 @@ class SearchState(private val source: MusicSource, private val scope: CoroutineS
             } catch (e: SourceException) {
                 error = e
             } finally {
-                loading = false
+                if (mine == latest) loading = false
             }
         }
     }
@@ -74,6 +78,7 @@ class SearchState(private val source: MusicSource, private val scope: CoroutineS
         if (loading || loadingMore) return
         loadingMore = true
         error = null
+        val mine = ++latest
         job = scope.launch {
             try {
                 val part = source.moreSearch(text, filter, page)
@@ -83,7 +88,7 @@ class SearchState(private val source: MusicSource, private val scope: CoroutineS
             } catch (e: SourceException) {
                 error = e
             } finally {
-                loadingMore = false
+                if (mine == latest) loadingMore = false
             }
         }
     }

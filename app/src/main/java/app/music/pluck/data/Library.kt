@@ -1,5 +1,6 @@
 package app.music.pluck.data
 
+import androidx.room.withTransaction
 import app.music.pluck.extract.Collection
 import app.music.pluck.extract.CollectionKind
 import app.music.pluck.extract.Track
@@ -110,7 +111,7 @@ class Library(private val db: PluckDatabase) {
     )
 
     /** Adds [tracks] to the end of a playlist, in order, all at once. */
-    suspend fun addAllToPlaylist(id: Long, tracks: List<Track>) {
+    suspend fun addAllToPlaylist(id: Long, tracks: List<Track>) = db.withTransaction {
         val at = now()
         val first = playlists.nextPosition(id)
         playlists.insertSongs(
@@ -201,18 +202,25 @@ class Library(private val db: PluckDatabase) {
 
     /**
      * Adds a library file's contents to the library: its liked songs, saved albums and followed
-     * artists join the ones here, and each of its playlists becomes a new playlist. Nothing here
-     * is removed. Returns how many playlists were added.
+     * artists join the ones here, and each of its playlists becomes a new playlist, unless there's
+     * already one with the same name and songs. Nothing here is removed, and songs already liked
+     * keep their dates. All of it is added or, if something goes wrong, none. Returns how many
+     * playlists were added.
      */
     suspend fun restore(snapshot: LibrarySnapshot): Int {
-        // Oldest first, so the newest ends up on top.
-        snapshot.liked.asReversed().forEach { setLiked(it, true) }
-        snapshot.collections.forEach { saved.upsert(it) }
-        snapshot.artists.forEach { saved.upsert(it) }
-        snapshot.playlists.forEach { playlist ->
-            addAllToPlaylist(createPlaylist(playlist.name), playlist.tracks)
+        val here = playlists().first().mapTo(HashSet()) { row -> row.name to playlistSongs(row.id).first().map { it.videoId } }
+        val added = snapshot.playlists.filter { playlist -> here.add(playlist.name.trim() to playlist.tracks.map { it.id }) }
+        db.withTransaction {
+            // Each a moment older than the one before, so they keep the file's order.
+            val at = now()
+            snapshot.liked.forEachIndexed { i, track ->
+                liked.insertNew(LikedSong(track.id, track.title, track.artist, track.artistUrl, track.artworkUrl, track.durationSeconds, at - i))
+            }
+            snapshot.collections.forEach { saved.upsert(it) }
+            snapshot.artists.forEach { saved.upsert(it) }
+            added.forEach { addAllToPlaylist(createPlaylist(it.name), it.tracks) }
         }
-        return snapshot.playlists.size
+        return added.size
     }
 
     // Searches

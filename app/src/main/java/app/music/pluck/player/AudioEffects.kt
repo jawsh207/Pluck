@@ -75,6 +75,12 @@ class AudioEffects(private val prefs: PlayerPrefs) {
         applyEqualizer()
     }
 
+    /** Goes back to the user's own levels, or makes the preset's levels theirs if they have none. */
+    fun useOwnLevels() {
+        prefs.equalizerPreset = -1
+        applyEqualizer()
+    }
+
     /** Sets one band's level (in millibels), switching to the user's own levels. */
     fun setBand(band: Int, level: Int) {
         val levels = bandLevels.toMutableList()

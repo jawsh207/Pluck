@@ -20,9 +20,10 @@ private const val MAX_WAIT_MS = 30_000L
  * HTTP 429 ("too many requests"): they want the client to slow down, and quick retries just get
  * 429 again until playback fails. So for 429 this waits as long as the server asks (Retry-After),
  * or 2, 4, 8… seconds, up to six times. A refused address (403, 404, 410) fails at once rather
- * than being asked again. Everything else is as ExoPlayer decides.
+ * than being asked again. Everything else is as ExoPlayer decides. [onWait] is told how long each
+ * wait for 429 is, so it isn't mistaken for playback being stuck.
  */
-class YouTubeRetryPolicy : DefaultLoadErrorHandlingPolicy() {
+class YouTubeRetryPolicy(private val onWait: (ms: Long) -> Unit = {}) : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         // A refused address stays refused: asking again only wastes the time left in the buffer.
         // (A fresh address has already been tried by then; see FreshAddresses.) Fail at once, so
@@ -33,7 +34,7 @@ class YouTubeRetryPolicy : DefaultLoadErrorHandlingPolicy() {
         val asked = http.headerFields.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
             ?.value?.firstOrNull()?.trim()?.toLongOrNull()?.times(1000)
         val backoff = FIRST_WAIT_MS shl (loadErrorInfo.errorCount - 1).coerceIn(0, 10)
-        return (asked ?: backoff).coerceAtMost(MAX_WAIT_MS)
+        return (asked ?: backoff).coerceAtMost(MAX_WAIT_MS).also(onWait)
     }
 
     override fun getMinimumLoadableRetryCount(dataType: Int): Int =

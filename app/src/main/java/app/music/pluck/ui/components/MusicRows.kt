@@ -16,9 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -30,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,12 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.music.pluck.R
-import app.music.pluck.data.Download
 import app.music.pluck.data.DownloadState
 import app.music.pluck.data.HiddenSet
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import app.music.pluck.data.formatDuration
 import app.music.pluck.extract.ArtistSummary
 import app.music.pluck.extract.CollectionKind
@@ -92,8 +92,8 @@ interface TrackActions {
     fun removeDownload(videoId: String)
 }
 
-/** The songs in the downloads (done or under way), by video id, for the download marks and menu items. */
-val LocalDownloads = staticCompositionLocalOf<Map<String, Download>> { emptyMap() }
+/** Where each song in the downloads stands, by video id, for the download marks and menu items. */
+val LocalDownloads = compositionLocalOf<Map<String, DownloadState>> { emptyMap() }
 
 /** Whether music videos are shown (Settings); lists leave them out when not. */
 val LocalShowVideos = staticCompositionLocalOf { true }
@@ -102,7 +102,7 @@ val LocalShowVideos = staticCompositionLocalOf { true }
 val LocalHidden = staticCompositionLocalOf { HiddenSet() }
 
 /** The ids of the songs the user has liked, for hearts and the Like menu item. */
-val LocalLikedIds = staticCompositionLocalOf<Set<String>> { emptySet() }
+val LocalLikedIds = compositionLocalOf<Set<String>> { emptySet() }
 
 /** The app's [TrackActions], provided by the app's frame to every screen. */
 val LocalTrackActions = staticCompositionLocalOf<TrackActions> { error("No TrackActions provided") }
@@ -156,6 +156,8 @@ fun TrackRow(
     val actions = LocalTrackActions.current
     val liked = track.id in LocalLikedIds.current
     val download = LocalDownloads.current[track.id]
+    // One that failed is offered again.
+    val kept = download != null && download != DownloadState.Failed
     var menu by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -175,7 +177,7 @@ fun TrackRow(
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (download?.state == DownloadState.Done) {
+                if (download == DownloadState.Done) {
                     Icon(
                         Icons.Rounded.DownloadDone,
                         contentDescription = stringResource(R.string.downloaded),
@@ -240,11 +242,11 @@ fun TrackRow(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text(stringResource(if (download != null) R.string.remove_download else R.string.download)) },
-                    leadingIcon = { Icon(if (download != null) Icons.Rounded.DeleteOutline else Icons.Rounded.Download, null) },
+                    text = { Text(stringResource(if (kept) R.string.remove_download else R.string.download)) },
+                    leadingIcon = { Icon(if (kept) Icons.Rounded.DeleteOutline else Icons.Rounded.Download, null) },
                     onClick = {
                         menu = false
-                        if (download != null) actions.removeDownload(track.id) else actions.download(listOf(track))
+                        if (kept) actions.removeDownload(track.id) else actions.download(listOf(track))
                     },
                 )
                 DropdownMenuItem(

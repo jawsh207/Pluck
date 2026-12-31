@@ -150,13 +150,13 @@ class PlayerState(val player: Player) : Player.Listener {
 
     /**
      * Replaces the queue with [tracks] and plays from [start]; with [shuffled], in random order
-     * from a random song.
+     * from whichever song comes first in it, so every song gets its turn.
      */
     fun play(tracks: List<Track>, start: Int = 0, shuffled: Boolean = false) {
         if (tracks.isEmpty()) return
         player.shuffleModeEnabled = shuffled
-        val first = if (shuffled) tracks.indices.random() else start.coerceIn(tracks.indices)
-        player.setMediaItems(tracks.map(::mediaItemFor), first, 0)
+        val items = tracks.map(::mediaItemFor)
+        if (shuffled) player.setMediaItems(items, /* resetPosition = */ true) else player.setMediaItems(items, start.coerceIn(tracks.indices), 0)
         player.prepare()
         player.play()
     }
@@ -164,7 +164,11 @@ class PlayerState(val player: Player) : Player.Listener {
     /** Puts [track] right after the current song, or plays it if nothing is queued. */
     fun playNext(track: Track) {
         if (player.mediaItemCount == 0) return play(listOf(track))
-        player.addMediaItem(player.currentMediaItemIndex + 1, mediaItemFor(track))
+        val at = player.currentMediaItemIndex
+        // Shuffled, a song put anywhere but the end of the list plays next (QueueOrder); after the
+        // list's last song would be its end, so it goes in front of that one instead.
+        val last = player.shuffleModeEnabled && at == player.mediaItemCount - 1
+        player.addMediaItem(if (last) at else at + 1, mediaItemFor(track))
     }
 
     /** Adds [track] at the end of the queue, or plays it if nothing is queued. */

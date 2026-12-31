@@ -86,12 +86,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * match and YouTube Music's suggestions show under it (past ones can be removed with their
  * cross). Submitting shows results under filter chips (Songs, Videos, Albums, Artists,
  * Playlists), loading more as the list nears its end. Tapping the field again brings the
- * suggestions back; Back puts the results back.
+ * suggestions back; Back puts the results back. [state] holds the results, and outlives the screen
+ * being covered by another.
  */
 @Composable
-fun SearchScreen(source: MusicSource, library: Library, onBack: () -> Unit, onOpen: (MusicItem) -> Unit, miniPlayer: @Composable () -> Unit) {
+fun SearchScreen(state: SearchState, source: MusicSource, library: Library, onBack: () -> Unit, onOpen: (MusicItem) -> Unit, miniPlayer: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
-    val state = remember { SearchState(source, scope) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(SearchFilter.Songs) }
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,7 +103,7 @@ fun SearchScreen(source: MusicSource, library: Library, onBack: () -> Unit, onOp
     // re-runs the search that was showing, since results aren't saved.
     LaunchedEffect(Unit) {
         val last = submitted
-        if (last == null) focus.requestFocus() else if (state.current == null) state.search(last, filter)
+        if (last == null) focus.requestFocus() else if (state.current != last to filter) state.search(last, filter)
     }
 
     fun submit(text: String) {
@@ -324,8 +324,13 @@ private fun Results(state: SearchState, onOpen: (MusicItem) -> Unit, modifier: M
                     .distinctUntilChanged()
                     .collect { last -> if (last >= state.results.size - 5 && state.error == null) state.loadMore() }
             }
-            // A new search or filter starts back at the top.
-            LaunchedEffect(state.current) { list.scrollToItem(0) }
+            // A new search or filter starts back at the top; coming back to the same one doesn't.
+            val search = state.current?.let { (text, filter) -> "$filter:$text" }
+            var shownFor by rememberSaveable { mutableStateOf(search) }
+            LaunchedEffect(search) {
+                if (shownFor != search) list.scrollToItem(0)
+                shownFor = search
+            }
             LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(shown, key = { it.url }) { item ->
                     MusicItemRow(item, onClick = { onOpen(item) })

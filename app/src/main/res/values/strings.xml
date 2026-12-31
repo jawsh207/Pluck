@@ -18,6 +18,7 @@
     <string name="filter_playlists">Playlists</string>
     <string name="search_no_results_title">Nothing found</string>
     <string name="search_no_results_body">YouTube Music has nothing for “%1$s” here. Try another filter or other words.</string>
+    <string name="refresh_failed">Couldn\'t refresh. %1$s.</string>
     <string name="load_more_failed">Couldn\'t load more. Tap to try again.</string>
 
     <!-- Lists and pages -->
@@ -168,6 +169,8 @@
     <string name="downloaded">Downloaded</string>
     <string name="downloads">Downloads</string>
     <string name="downloading_count">%1$d downloading</string>
+    <string name="downloads_failed">Couldn\'t download</string>
+    <string name="downloads_failed_count">%1$d failed</string>
     <plurals name="downloading_songs">
         <item quantity="one">Downloading %1$d song</item>
         <item quantity="other">Downloading %1$d songs</item>

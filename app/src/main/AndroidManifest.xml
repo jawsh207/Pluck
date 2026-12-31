@@ -44,6 +44,15 @@
             </intent-filter>
         </service>
 
+        <!-- Play pressed on headphones or a car after Android has closed Pluck: carries on with the last queue. -->
+        <receiver
+            android:name=".player.ResumeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- The home-screen widget: what's playing, with previous, play/pause and next. -->
         <receiver
             android:name=".player.PlayerWidget"

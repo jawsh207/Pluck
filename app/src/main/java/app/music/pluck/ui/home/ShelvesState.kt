@@ -21,7 +21,7 @@ private const val CHANGED_AFTER_MS = 10 * 60_000L
  * (no spinner, even offline); if it's more than [freshFor] ms old, a fresh copy is fetched with
  * [fetch] behind it and replaces it when it arrives. Only a first launch, with nothing saved,
  * waits on YouTube Music. Kept while the app runs, so switching tabs or screens doesn't reload
- * it; pulling the tab down loads it again.
+ * it; pulling the tab down loads it again, and [onRefreshFailed] hears why if that fails.
  */
 @Stable
 class ShelvesState(
@@ -30,6 +30,7 @@ class ShelvesState(
     private val fetch: suspend () -> List<Shelf>,
     private val scope: CoroutineScope,
     private val freshFor: Long,
+    private val onRefreshFailed: (SourceException) -> Unit = {},
 ) {
     /** The shelves: the saved copy, then the fresh one once loaded. */
     var shelves: List<Shelf>? by mutableStateOf(null)
@@ -78,8 +79,9 @@ class ShelvesState(
 
     /** Fetches the page again (pulling the tab down, or Try again after a failure). */
     fun reload() {
-        if (loading) return
         refreshing = shelves != null
+        // One already loading behind the shelves will do.
+        if (loading) return
         scope.launch { fetchNow() }
     }
 
@@ -95,6 +97,7 @@ class ShelvesState(
             withContext(Dispatchers.IO) { cache.write(name, fresh) }
         } catch (e: SourceException) {
             error = e
+            if (refreshing) onRefreshFailed(e)
         } finally {
             loading = false
             refreshing = false
