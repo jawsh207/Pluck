@@ -135,15 +135,20 @@ if said "Found\|Looking up"; then
   sleep 15
   adb shell cmd connectivity airplane-mode enable
   sleep 5
-  adb shell am kill "$PKG"
-  sleep 3
-  if alive; then
-    echo "::warning title=Walk-through::Android wouldn't close Pluck in the background, so it was stopped another way."
-    adb shell run-as "$PKG" kill -9 "$(adb shell pidof "$PKG")" 2> /dev/null || adb root > /dev/null 2>&1 && sleep 5 && adb shell kill -9 "$(adb shell pidof "$PKG")"
-    sleep 3
-  fi
+  # Closed as Android does when it wants the memory back, which "am kill" won't do to an app with
+  # a service running.
+  adb root > /dev/null 2>&1; sleep 5; adb wait-for-device
+  BEFORE=$(adb shell pidof "$PKG")
+  adb shell kill -9 "$BEFORE"
+  sleep 5
+  echo "Closed Pluck (process $BEFORE); now: $(adb shell pidof "$PKG" || echo not running)"
+  adb logcat -d -b crash > "$OUT/crash-before.txt" || true
   adb logcat -c
-  adb shell input keyevent KEYCODE_MEDIA_PLAY
+  adb shell cmd media_session dispatch play
+  sleep 5
+  echo "After play: process $(adb shell pidof "$PKG" || echo not running)"
+  adb shell dumpsys media_session | grep -iE "pluck|state=|button" | head -20
+  adb logcat -d | grep -iE "pluck|MediaSession|MediaButton" | tail -40
   expect "Waiting for a connection" 60 "With no connection, the song should wait for one after play was pressed on headphones."
   adb shell cmd connectivity airplane-mode disable
   expect "Connected; carrying on" 90 "The song should carry on once the connection is back."
@@ -167,6 +172,7 @@ else
 fi
 
 adb logcat -d -b crash > "$OUT/crash.txt" || true
+cat "$OUT/crash-before.txt" >> "$OUT/crash.txt" 2> /dev/null || true
 if [ "$CHECKS_FAILED" = 1 ] && ! grep -q "Process: $PKG" "$OUT/crash.txt"; then
   echo "Pluck didn't crash, but one of the checks above failed."
   fail
